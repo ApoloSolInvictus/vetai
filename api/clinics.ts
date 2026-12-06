@@ -41,7 +41,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   let uid: string | null
   let admin: typeof import('../server/firebase-admin')
   try {
-    admin = await import('../server/firebase-admin')
+    admin = await import('../server/firebase-admin.js')
     uid = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
     return responseJson(response, 503, { error: 'Configura Firebase Admin en las variables privadas de Vercel.' })
