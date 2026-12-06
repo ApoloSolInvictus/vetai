@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { getAdminAuth, getAdminFirestore, verifyFirebaseRequest } from '../server/firebase-admin.js'
 
 interface ApiRequest extends IncomingMessage {
   body?: unknown
@@ -30,6 +29,10 @@ const validDocumentId = (input: unknown): input is string => typeof input === 's
 const hashJoinCode = (normalizedCode: string) => createHash('sha256').update(normalizedCode).digest('hex')
 const newJoinCode = () => `OV-${randomBytes(16).toString('hex').toUpperCase()}`
 const codeIsValid = (code: string) => /^OV[0-9A-F]{32}$/.test(code)
+const safeErrorCode = (error: unknown) => {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') return error.code.slice(0, 80)
+  return error instanceof Error ? error.name : 'UnknownError'
+}
 
 const clinicSummary = (clinicId: string, clinicName: string, role: MemberRole) => ({ clinicId, clinicName, role })
 
@@ -39,16 +42,22 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     return responseJson(response, 405, { error: 'Método no permitido.' })
   }
 
+  let admin: typeof import('../server/firebase-admin.js')
+  try {
+    admin = await import('../server/firebase-admin.js')
+  } catch (error) {
+    return responseJson(response, 503, { error: 'Vercel no pudo cargar Firebase Admin en esta función.', code: safeErrorCode(error) })
+  }
   let uid: string | null
   try {
-    uid = await verifyFirebaseRequest(request.headers.authorization)
+    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
-    return responseJson(response, 503, { error: 'Configura Firebase Admin en las variables privadas de Vercel.' })
+    return responseJson(response, 503, { error: 'Firebase Admin no está configurado. Revisa las variables privadas FIREBASE_ADMIN_* de Vercel.' })
   }
   if (!uid) return responseJson(response, 401, { error: 'Inicia sesión para administrar clínicas.' })
 
   try {
-    const db = getAdminFirestore()
+    const db = admin.getAdminFirestore()
     if (request.method === 'GET') {
       const url = new URL(request.url || '/', 'https://openvet.local')
       const clinicId = url.searchParams.get('clinicId')
@@ -75,7 +84,8 @@ export default async function handler(request: ApiRequest, response: ApiResponse
 
     const body = getBody(request)
     const action = body.action
-    const callerRecord = await getAdminAuth().getUser(uid)
+    const { getAuth } = await import('firebase-admin/auth')
+    const callerRecord = await getAuth(admin.getAdminApp()).getUser(uid)
     const callerName = callerRecord.displayName || callerRecord.email?.split('@')[0] || 'Usuario Open Vet'
     const callerEmail = callerRecord.email || ''
     const callerMember = (clinicId: string) => db.doc(`clinics/${clinicId}/members/${uid}`)

@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { encryptCredentials, validateHaciendaCredentials, type StoredHaciendaCredentials } from '../../server/hacienda-credentials.js'
-import { getAdminFirestore, verifyFirebaseRequest } from '../../server/firebase-admin.js'
+import type { StoredHaciendaCredentials } from '../../server/hacienda-credentials.js'
 
 interface ApiRequest extends IncomingMessage {
   body?: unknown
@@ -15,6 +14,11 @@ function respond(response: ApiResponse, status: number, value: unknown) {
   response.setHeader('Cache-Control', 'no-store, max-age=0')
   response.setHeader('Content-Type', 'application/json; charset=utf-8')
   response.status(status).json(value)
+}
+
+const safeErrorCode = (error: unknown) => {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') return error.code.slice(0, 80)
+  return error instanceof Error ? error.name : 'UnknownError'
 }
 
 async function readRequestBody(request: ApiRequest): Promise<unknown> {
@@ -36,16 +40,22 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     return respond(response, 405, { error: 'Método no permitido.' })
   }
 
+  let admin: typeof import('../../server/firebase-admin.js')
+  try {
+    admin = await import('../../server/firebase-admin.js')
+  } catch (error) {
+    return respond(response, 503, { error: 'Vercel no pudo cargar Firebase Admin en esta función.', code: safeErrorCode(error) })
+  }
   let uid: string | null
   try {
-    uid = await verifyFirebaseRequest(request.headers.authorization)
+    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
-    return respond(response, 503, { error: 'El servidor no está configurado para verificar cuentas Firebase. Revisa las variables privadas de Vercel.' })
+    return respond(response, 503, { error: 'Firebase Admin no está configurado. Revisa las variables privadas FIREBASE_ADMIN_* de Vercel.' })
   }
   if (!uid) return respond(response, 401, { error: 'Inicia sesión para administrar la conexión de Hacienda.' })
 
   try {
-    const db = getAdminFirestore()
+    const db = admin.getAdminFirestore()
     let body: unknown
     if (request.method === 'POST') {
       try {
@@ -82,7 +92,13 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       return respond(response, 200, { configured: false })
     }
 
-    const credentials = validateHaciendaCredentials(body)
+    let credentialsTools: typeof import('../../server/hacienda-credentials.js')
+    try {
+      credentialsTools = await import('../../server/hacienda-credentials.js')
+    } catch (error) {
+      return respond(response, 503, { error: 'Vercel no pudo cargar el módulo seguro de credenciales.', code: safeErrorCode(error) })
+    }
+    const credentials = credentialsTools.validateHaciendaCredentials(body)
     if (!credentials) return respond(response, 400, { error: 'Revisa el ambiente, identificación, usuario, contraseña, archivo .p12 y PIN.' })
 
     try {
@@ -97,7 +113,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       return respond(response, 422, { error: 'No se pudo cargar el SDK o validar las credenciales/certificado en ese ambiente. Revisa el usuario, contraseña, .p12 y PIN.' })
     }
 
-    const encrypted = encryptCredentials(credentials)
+    const encrypted = credentialsTools.encryptCredentials(credentials)
     await credentialsRef.set(encrypted)
     return respond(response, 200, {
       configured: true,
