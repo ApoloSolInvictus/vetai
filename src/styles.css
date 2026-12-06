@@ -35,6 +35,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .clinic-switcher strong { color: #f3fbf7; font-size: 11px; font-weight: 600; }
 .clinic-switcher span:not(.switch-chevron) { color: #a3bdb3; font-size: 10px; margin-top: 4px; }
 .switch-chevron { margin-left: auto; color: #b6ccc3; font-size: 17px; line-height: 1; }
+.clinic-switcher-copy { flex: 1; min-width: 0; }
+.clinic-switcher-copy strong, .clinic-switcher-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clinic-switcher select { max-width: 88px; min-width: 72px; border: 1px solid rgba(220,242,232,.15); border-radius: 6px; padding: 5px; background: #204b42; color: #eaf5f0; font-size: 8px; }
 .side-nav { flex: 1; overflow-y: auto; }
 .nav-group { margin-bottom: 19px; }
 .nav-heading { color: #89a99e; display: block; padding: 0 12px 8px; letter-spacing: 1.1px; font-size: 9px; font-weight: 700; }
@@ -354,6 +357,32 @@ td:last-child, th:last-child { padding-right: 17px; }
 .hacienda-credential-status button { margin-left: auto; }
 .settings-footnote { grid-column: 1 / -1; color: #8d7b61; background: #fff9ef; border: 1px solid #f1e8d9; border-radius: 8px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 8px; }
 .settings-footnote svg { flex: 0 0 auto; }
+.clinic-invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.clinic-invite-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 11px 0; padding: 11px 12px; border: 1px solid #dceee0; border-radius: 8px; background: #f4faf5; }
+.clinic-invite-code span { color: #6e8878; font-size: 9px; }
+.clinic-invite-code code { color: #2f694e; font: 700 11px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.clinic-members-list { display: flex; flex-direction: column; margin-top: 12px; border-top: 1px solid #edf1ef; }
+.clinic-member-row { display: flex; align-items: center; gap: 9px; padding: 10px 2px; border-bottom: 1px solid #edf1ef; }
+.clinic-member-avatar { flex: 0 0 auto; display: grid; place-items: center; width: 29px; height: 29px; border-radius: 50%; background: #e8f3eb; color: #4b8060; font-size: 10px; font-weight: 700; }
+.clinic-member-row > div { flex: 1; min-width: 0; }
+.clinic-member-row > div strong, .clinic-member-row > div span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clinic-member-row > div strong { color: #50665a; font-size: 9px; }
+.clinic-member-row > div span { margin-top: 3px; color: #929f97; font-size: 8px; }
+.clinic-member-role { color: #779181; font-size: 8px; white-space: nowrap; }
+.clinic-access-page { min-height: 100vh; display: grid; place-items: center; padding: 22px; background: radial-gradient(circle at 15% 15%, #e7f3ea 0, transparent 36%), #f5f8f6; }
+.clinic-access-card { width: min(470px, 100%); padding: 27px; border: 1px solid #e5ede8; border-radius: 16px; background: #fff; box-shadow: 0 18px 55px rgba(33,63,53,.09); }
+.clinic-access-brand { display: flex; align-items: center; gap: 9px; margin-bottom: 20px; color: #2d6e56; }
+.clinic-access-brand > span { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 11px; background: #e4f2e9; }
+.clinic-access-brand strong { color: #304a3b; font: 700 17px Manrope, 'Segoe UI', sans-serif; }
+.clinic-access-card h1 { margin-top: 8px; }
+.clinic-access-card > p { color: #829188; font-size: 10px; line-height: 1.65; }
+.clinic-access-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 16px 0; padding: 4px; border-radius: 9px; background: #f1f6f2; }
+.clinic-access-tabs button { min-height: 34px; border: 0; border-radius: 7px; background: transparent; color: #7c8b82; font-size: 9px; font-weight: 600; }
+.clinic-access-tabs button.clinic-access-tab-active { background: #fff; color: #347355; box-shadow: 0 1px 4px rgba(32,70,54,.1); }
+.clinic-access-form { display: flex; flex-direction: column; gap: 13px; }
+.clinic-access-note { color: #7c8d82; font-size: 8px; line-height: 1.6; }
+.clinic-access-logout { display: block; margin: 14px auto 0; padding: 6px; border: 0; background: transparent; color: #87968d; font-size: 9px; }
+.clinic-access-logout:hover { color: #3a7959; }
 
 /* Forms and dialogs */
 .modal-backdrop { position: fixed; z-index: 50; inset: 0; background: rgba(23, 43, 35, .38); display: grid; place-items: center; padding: 20px; backdrop-filter: blur(3px); }
@@ -626,6 +655,7 @@ td:last-child, th:last-child { padding-right: 17px; }
 
 @media (max-width: 760px) {
   .login-page { grid-template-columns: 1fr; }
+  .clinic-access-card { padding: 21px; }
   .login-story { min-height: 255px; padding: 20px 25px; }
   .login-brand { font-size: 18px; }
   .login-brand-mark { height: 32px; width: 32px; }

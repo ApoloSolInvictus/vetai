@@ -2,7 +2,7 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 
-function getAdminApp() {
+export function getAdminApp() {
   const existing = getApps()[0]
   if (existing) return existing
 

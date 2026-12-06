@@ -17,8 +17,8 @@ Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación
 - El modelo de paciente será multi-especie desde el inicio. Los primeros formularios y flujos clínicos se priorizarán con veterinarios piloto.
 - Primer mercado: Costa Rica. La configuración inicial usará español, colones y zona horaria America/Costa_Rica.
 - La interfaz inicial permite registrar clientes, pacientes, agenda, consultas, recetas, vacunas, existencias, ventas y cobros.
-- Firebase Authentication ofrece acceso por correo/contraseña y Google. Se solicita el nombre o código de clínica para identificarla; por ahora la membresía no se valida en servidor y cada UID conserva un espacio independiente.
-- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos autenticados se sincronizan en Firestore dentro de colecciones permitidas por reglas y aisladas por UID. No existen roles ni acceso compartido de varias cuentas a la misma clínica.
+- Firebase Authentication ofrece acceso por correo/contraseña y Google. La primera cuenta crea la clínica y puede invitar a otras cuentas con un código privado, gestionado en servidor.
+- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos se sincronizan en Firestore por clínica y las reglas verifican que la cuenta tenga una membresía activa. Hay roles iniciales de propietaria y miembro; la propietaria administra invitaciones y conexión de Hacienda.
 - El chat veterinario para responsables y profesionales y los botones de resumen de reportes/cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
 - Las facturas del MVP son borradores internos. La configuración de Hacienda permite validar credenciales IDP y certificado `.p12` en el servidor y guardarlos cifrados; no crea, firma ni envía comprobantes fiscales.
 - El primer flujo de facturación registra borradores internos desde un catálogo de servicios y productos; guarda precio, IVA configurable, CAByS y honorarios incluidos sin afirmar emisión fiscal.
@@ -111,7 +111,7 @@ Una cuenta puede tener más de una sede, y una persona, finca, organización o c
 
 La primera versión debe completar el recorrido principal de una clínica piloto:
 
-- Acceso con correo/contraseña o Google y selección del nombre/código de clínica.
+- Acceso con correo/contraseña o Google, creación de clínica e invitación de cuentas autorizadas.
 - Configuración de clínica, usuarios, roles, horarios, servicios y precios.
 - Agenda y estados de atención.
 - Registro y búsqueda de responsables y pacientes, con campos comunes y configuración multi-especie.
@@ -158,7 +158,7 @@ Las entidades clínicas y financieras deberán conservar quién hizo el cambio y
 4. Canales de recordatorio y requisitos de consentimiento.
 5. Modelo de distribución y licencia del producto.
 6. Necesidad de operar cuando no hay conexión y cómo sincronizar cambios.
-7. Membresías y roles para que varias cuentas puedan compartir una clínica; hoy Firestore aísla cada UID.
+7. Definir roles detallados por tarea y permisos de equipo; el MVP inicial usa propietaria y miembro.
 8. Completar y validar la emisión electrónica en sandbox, incluyendo perfiles tributarios, códigos, secuencias y recuperación ante envíos con resultado incierto.
 
 ## 11. Siguiente paso

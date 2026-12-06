@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-El botón de modo demo carga información de ejemplo en el navegador. Las cuentas autenticadas con Firebase empiezan vacías; sus registros se sincronizan en Firestore aislados por UID. Todavía no hay invitaciones ni espacios compartidos por clínica. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
+El botón de modo demo carga información de ejemplo en el navegador. Las cuentas autenticadas con Firebase empiezan vacías. Una cuenta puede crear una clínica y generar un código privado de invitación; los registros se comparten solo con cuentas activas en esa clínica. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
 
 ## Facturación para Costa Rica
 
@@ -47,7 +47,7 @@ CREDENTIAL_ENCRYPTION_KEY=
 
 No agregues usuario, contraseña, PIN, certificado o token de Hacienda como variables del navegador. La pantalla segura de Configuración solicita credenciales IDP y certificado `.p12`, valida ambos con Hacienda/sandbox y solo muestra datos enmascarados. No guarda secretos en `localStorage`.
 
-Configura las reglas de Firestore con [firestore.rules](firestore.rules): las colecciones privadas quedan bloqueadas al cliente, y las colecciones clínicas se aíslan por UID. El nombre de clínica sigue siendo una etiqueta y no permite compartir datos entre cuentas.
+Configura las reglas de Firestore con [firestore.rules](firestore.rules): las colecciones privadas, membresías e invitaciones quedan bloqueadas al cliente; los miembros activos solo pueden acceder a las colecciones clínicas permitidas. Una invitación es una clave de acceso: compártela en privado y renuévala para revocarla. La persona propietaria puede quitar miembros desde Configuración.
 
 ## Variables opcionales para OpenAI
 

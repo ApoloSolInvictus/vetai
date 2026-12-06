@@ -2,17 +2,23 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each authenticated account owns one clinic workspace. The clinic name
-    // entered in the UI is only a label and never grants access to another UID.
-    match /clinics/{clinicId}/{collectionName}/{recordId} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == clinicId
-        && collectionName in [
-          'clients', 'patients', 'appointments', 'notes', 'prescriptions',
-          'vaccines', 'products', 'services', 'movements', 'invoices'
-        ];
+    function activeClinicMember(clinicId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid)).data.active == true;
     }
 
+    // All authenticated members of a clinic can work with its clinical and
+    // operational collections. Memberships are provisioned only by the server.
+    match /clinics/{clinicId}/{collectionName}/{recordId} {
+      allow read, write: if collectionName in [
+          'clients', 'patients', 'appointments', 'notes', 'prescriptions',
+          'vaccines', 'products', 'services', 'movements', 'invoices'
+        ]
+        && activeClinicMember(clinicId);
+    }
+
+    // Memberships, private credentials, and invitation indexes are server-only.
     match /{document=**} {
       allow read, write: if false;
     }

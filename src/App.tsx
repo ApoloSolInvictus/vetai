@@ -4,6 +4,9 @@ import { dateOffset, emptyData, initialData, loadData, removeDemoSamples, storag
 import { hasClinicRecords, readClinicData, syncClinicData } from './firestoreData'
 import AssistantChat from './AssistantChat'
 import Login from './Login'
+import ClinicAccess, { type ClinicMembership } from './ClinicAccess'
+import ClinicTeam from './ClinicTeam'
+import { readApiJson } from './api'
 import { firebaseAuth, firebaseReady } from './firebase'
 import type { Appointment, Client, InventoryMovement, Invoice, InvoiceLine, MedicalNote, Patient, Prescription, Product, Section, Service, Vaccine, VetAIData } from './types'
 
@@ -246,13 +249,19 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
   </div>
 }
 
-type Session = { uid: string; email: string | null; displayName: string | null; isDemo: boolean; clinicName: string }
+type Session = { uid: string; clinicId: string; email: string | null; displayName: string | null; isDemo: boolean; clinicName: string; role: 'owner' | 'member' }
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null)
   const [demoMode, setDemoMode] = useState(false)
   const [activeClinic, setActiveClinic] = useState(() => localStorage.getItem('vetai-active-clinic') ?? '')
   const [authLoading, setAuthLoading] = useState(Boolean(firebaseReady))
+  const [memberships, setMemberships] = useState<ClinicMembership[]>([])
+  const [membershipLoading, setMembershipLoading] = useState(Boolean(firebaseReady))
+  const [membershipError, setMembershipError] = useState('')
+  const [membershipRetry, setMembershipRetry] = useState(0)
+  const [activeClinicId, setActiveClinicId] = useState('')
+  const [pendingInvite, setPendingInvite] = useState<{ clinicId: string; code: string } | null>(null)
 
   useEffect(() => {
     if (!firebaseAuth) {
@@ -262,30 +271,83 @@ export default function App() {
     return onAuthStateChanged(firebaseAuth, (user) => {
       setFirebaseUser(user)
       if (user) setDemoMode(false)
+      if (!user) {
+        setMemberships([])
+        setMembershipError('')
+        setActiveClinicId('')
+      }
       setAuthLoading(false)
     })
   }, [])
 
-  const selectClinic = (clinic: string) => {
+  useEffect(() => {
+    if (!firebaseUser) {
+      setMembershipLoading(false)
+      return
+    }
+    let cancelled = false
+    setMembershipLoading(true)
+    setMembershipError('')
+    firebaseUser.getIdToken().then((token) => fetch('/api/clinics', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    })).then(async (response) => {
+      const payload = await readApiJson<{ memberships?: ClinicMembership[] }>(response)
+      if (cancelled) return
+      const nextMemberships = payload.memberships || []
+      setMemberships(nextMemberships)
+      const savedClinicId = localStorage.getItem(`vetai-active-clinic-${firebaseUser.uid}`) || ''
+      const selected = nextMemberships.find((membership) => membership.clinicId === savedClinicId) || nextMemberships[0]
+      setActiveClinicId(selected?.clinicId || '')
+      setMembershipError('')
+    }).catch((error: unknown) => {
+      if (cancelled) return
+      setMembershipError(error instanceof Error ? error.message : 'No se pudieron consultar las clínicas de esta cuenta.')
+    }).finally(() => {
+      if (!cancelled) setMembershipLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [firebaseUser?.uid, membershipRetry])
+
+  const selectDemoClinic = (clinic: string) => {
     setActiveClinic(clinic)
     try { localStorage.setItem('vetai-active-clinic', clinic) } catch { /* The selection still applies for this session. */ }
   }
 
+  const activeMembership = memberships.find((membership) => membership.clinicId === activeClinicId)
   const session: Session | null = demoMode
-    ? { uid: 'demo', email: 'demo@vetai.test', displayName: 'Demo Open Vet', isDemo: true, clinicName: activeClinic || 'Clínica Open Vet' }
-    : firebaseUser ? { uid: firebaseUser.uid, email: firebaseUser.email, displayName: firebaseUser.displayName, isDemo: false, clinicName: activeClinic || 'Mi clínica' } : null
+    ? { uid: 'demo', clinicId: 'demo', email: 'demo@vetai.test', displayName: 'Demo Open Vet', isDemo: true, clinicName: activeClinic || 'Clínica Open Vet', role: 'owner' }
+    : firebaseUser && activeMembership ? { uid: firebaseUser.uid, clinicId: activeMembership.clinicId, email: firebaseUser.email, displayName: firebaseUser.displayName, isDemo: false, clinicName: activeMembership.clinicName, role: activeMembership.role } : null
 
   const logout = async () => {
     if (session?.isDemo) setDemoMode(false)
     else if (firebaseAuth) await signOut(firebaseAuth)
   }
 
+  const selectMembership = (clinicId: string) => {
+    setActiveClinicId(clinicId)
+    if (firebaseUser) {
+      try { localStorage.setItem(`vetai-active-clinic-${firebaseUser.uid}`, clinicId) } catch { /* Selection still applies until reload. */ }
+    }
+  }
+
+  const connectMembership = (membership: ClinicMembership, inviteCode?: string) => {
+    if (inviteCode) setPendingInvite({ clinicId: membership.clinicId, code: inviteCode })
+    selectMembership(membership.clinicId)
+    setMembershipLoading(true)
+    setMembershipRetry((attempt) => attempt + 1)
+  }
+
   if (authLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando Open Vet…</span></div>
-  if (!session) return <Login initialClinic={activeClinic} onSelectClinic={selectClinic} onDemo={(clinic) => { selectClinic(clinic); setDemoMode(true) }} />
-  return <ClinicApp key={session.uid} session={session} logout={logout} />
+  if (!firebaseUser && !demoMode) return <Login initialClinic={activeClinic} onDemo={(clinic) => { selectDemoClinic(clinic); setDemoMode(true) }} />
+  if (firebaseUser && membershipLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Buscando las clínicas de tu cuenta…</span></div>
+  if (firebaseUser && membershipError) return <div className="auth-loading"><div className="loading-mark">🐾</div><h2>No se pudo cargar tu acceso</h2><p>{membershipError}</p><div className="cloud-loading-actions"><Button onClick={() => setMembershipRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div></div>
+  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} onConnected={connectMembership} onLogout={logout} />
+  if (!session) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando el espacio de clínica…</span></div>
+  return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} onSelectClinic={selectMembership} logout={logout} />
 }
 
-function ClinicApp({ session, logout }: { session: Session; logout: () => void | Promise<void> }) {
+function ClinicApp({ session, memberships, initialInviteCode, onSelectClinic, logout }: { session: Session; memberships: ClinicMembership[]; initialInviteCode: string; onSelectClinic: (clinicId: string) => void; logout: () => void | Promise<void> }) {
   const clinicKey = session.clinicName.toLocaleLowerCase('es-CR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clinica'
   const clinicInitials = session.clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const userStorageKey = `${storageKey}-${clinicKey}-${session.uid}`
@@ -313,14 +375,15 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
     setCloudLoaded(false)
     setCloudLoadError('')
     const localData = removeDemoSamples(loadData(userStorageKey, emptyData()))
-    readClinicData(session.uid).then(async (cloudData) => {
+    readClinicData(session.clinicId).then(async (cloudData) => {
       const hasCloudData = hasClinicRecords(cloudData)
-      const loadedData = hasCloudData ? cloudData : localData
-      if (!hasCloudData && hasClinicRecords(localData)) await syncClinicData(session.uid, emptyData(), localData)
+      const shouldMigrateLocal = !hasCloudData && session.role === 'owner' && hasClinicRecords(localData)
+      const loadedData = hasCloudData ? cloudData : shouldMigrateLocal ? localData : emptyData()
+      if (shouldMigrateLocal) await syncClinicData(session.clinicId, emptyData(), localData)
       if (cancelled) return
       lastSyncedData.current = loadedData
       setData(loadedData)
-      try { localStorage.removeItem(userStorageKey) } catch { /* The cloud copy is authoritative after migration. */ }
+      if (shouldMigrateLocal) try { localStorage.removeItem(userStorageKey) } catch { /* The cloud copy is authoritative after migration. */ }
       setCloudStatus('ready')
       setCloudLoaded(true)
     }).catch(() => {
@@ -328,7 +391,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
       setCloudLoadError('No se pudo abrir la base de datos de la clínica. Revisa que Firestore esté creado y que las reglas de seguridad estén publicadas.')
     })
     return () => { cancelled = true }
-  }, [session.uid, session.isDemo, userStorageKey, cloudRetry])
+  }, [session.uid, session.clinicId, session.role, session.isDemo, userStorageKey, cloudRetry])
 
   useEffect(() => {
     if (!session.isDemo) return
@@ -341,7 +404,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
     const timer = window.setTimeout(() => {
       setCloudStatus('saving')
       const queuedSave = cloudSaveQueue.current.catch(() => undefined).then(async () => {
-        await syncClinicData(session.uid, lastSyncedData.current, snapshot)
+        await syncClinicData(session.clinicId, lastSyncedData.current, snapshot)
         lastSyncedData.current = snapshot
         setCloudLoadError('')
         setCloudStatus('ready')
@@ -352,7 +415,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
       cloudSaveQueue.current = queuedSave
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [data, session.uid, session.isDemo, cloudLoaded])
+  }, [data, session.uid, session.clinicId, session.isDemo, cloudLoaded])
 
   useEffect(() => {
     if (!notice) return
@@ -550,7 +613,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
 
   const nav = <>
     <div className="brand"><div className="brand-mark"><Icon name="paw" size={23} /></div><div><strong>Open Vet</strong><span>GESTIÓN VETERINARIA</span></div><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><Icon name="close" /></button></div>
-    <div className="clinic-switcher"><div className="clinic-avatar">{clinicInitials}</div><div><strong>{session.clinicName}</strong><span>San José, Costa Rica</span></div><span className="switch-chevron">⌄</span></div>
+    <div className="clinic-switcher"><div className="clinic-avatar">{clinicInitials}</div><div className="clinic-switcher-copy"><strong>{session.clinicName}</strong><span>{session.isDemo ? 'Modo demostración' : session.role === 'owner' ? 'Clínica compartida' : 'Miembro de clínica'}</span></div>{memberships.length > 1 ? <select aria-label="Cambiar clínica" value={session.clinicId} onChange={(event) => onSelectClinic(event.target.value)}>{memberships.map((membership) => <option key={membership.clinicId} value={membership.clinicId}>{membership.clinicName}</option>)}</select> : <span className="switch-chevron">⌄</span>}</div>
     <nav className="side-nav" aria-label="Navegación principal">
       {['CLÍNICA', 'GESTIÓN', 'ADMINISTRACIÓN'].map((group) => <div key={group} className="nav-group"><span className="nav-heading">{group}</span>{navItems.filter((item) => item.group === group).map((item) => <button key={item.id} onClick={() => { setSection(item.id); setMobileNav(false); setSearch('') }} className={`nav-item ${section === item.id ? 'nav-active' : ''}`}><Icon name={item.icon} /><span>{item.label}</span>{item.id === 'vacunas' && dueVaccines > 0 && <b className="nav-count">{dueVaccines}</b>}</button>)}</div>)}
     </nav>
@@ -564,7 +627,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
       <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Abrir menú"><Icon name="menu" /></button><div className="breadcrumbs"><span>Open Vet</span><Icon name="chevron" size={13} /><strong>{current.title}</strong></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar paciente o cliente..." aria-label="Buscar" /></label><button className="icon-button notification-button" aria-label="Ver vacunas pendientes" onClick={() => setSection('vacunas')}><Icon name="bell" /><i /></button><span className="topbar-divider" /><div className="topbar-user"><div className="topbar-avatar">{profileInitials}</div><span>{profileName}</span><span className="switch-chevron">⌄</span></div></div></header>
       <div className="content-wrap">
         <div className="page-heading"><div><div className="date-kicker">{section === 'dashboard' ? longDate() : `${session.clinicName} · COSTA RICA`}</div><h1>{current.title}</h1><p>{current.subtitle}</p></div>{showHeaderAction && <div className="page-actions">{section === 'dashboard' && <Button variant="secondary" icon="calendar" onClick={() => setSection('agenda')}>Ver agenda</Button>}<Button icon="plus" onClick={() => openModal(primaryAction)}>{primaryLabel}</Button></div>}</div>
-        <div className={`demo-banner ${session.isDemo ? '' : cloudStatus === 'error' ? 'cloud-banner-error' : 'cloud-banner-ready'}`}><span className="demo-dot" /><div><strong>{session.isDemo ? 'Entorno de demostración' : cloudStatus === 'saving' ? 'Guardando cambios…' : cloudStatus === 'error' ? 'Revisa la sincronización' : 'Datos sincronizados'}</strong><span>{session.isDemo ? 'Los datos de ejemplo viven en este navegador. No se emiten comprobantes electrónicos ante Hacienda.' : cloudStatus === 'error' ? cloudLoadError : 'Los registros se guardan en Firestore para tu cuenta. Las facturas siguen siendo borradores internos hasta conectar Hacienda.'}</span></div><button className="banner-link" onClick={() => setSection('configuracion')}>Ver detalles <Icon name="chevron" size={13} /></button></div>
+        <div className={`demo-banner ${session.isDemo ? '' : cloudStatus === 'error' ? 'cloud-banner-error' : 'cloud-banner-ready'}`}><span className="demo-dot" /><div><strong>{session.isDemo ? 'Entorno de demostración' : cloudStatus === 'saving' ? 'Guardando cambios…' : cloudStatus === 'error' ? 'Revisa la sincronización' : 'Datos sincronizados'}</strong><span>{session.isDemo ? 'Los datos de ejemplo viven en este navegador. No se emiten comprobantes electrónicos ante Hacienda.' : cloudStatus === 'error' ? cloudLoadError : 'Los registros se guardan en Firestore y los comparten los miembros autorizados de esta clínica. Las facturas siguen siendo borradores internos.'}</span></div><button className="banner-link" onClick={() => setSection('configuracion')}>Ver detalles <Icon name="chevron" size={13} /></button></div>
         {section === 'dashboard' && <Dashboard data={data} today={today} appointments={todaysAppointments} vaccines={upcomingVaccines} lowStock={lowStock} go={setSection} add={openModal} />}
         {section === 'agenda' && <Agenda data={data} search={search} setStatus={setAppointmentStatus} add={openModal} />}
         {section === 'pacientes' && <Patients data={data} searchMatches={searchMatches} add={openModal} />}
@@ -574,7 +637,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
         {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} toggleService={toggleService} />}
         {section === 'reportes' && <><Reports data={data} /><AssistantDemo data={data} /></>}
-        {section === 'configuracion' && <Settings clinicName={session.clinicName} isDemo={session.isDemo} exportBackup={exportBackup} resetDemo={resetDemo} />}
+        {section === 'configuracion' && <Settings clinicId={session.clinicId} role={session.role} clinicName={session.clinicName} isDemo={session.isDemo} initialInviteCode={initialInviteCode} exportBackup={exportBackup} resetDemo={resetDemo} />}
         <footer className="app-footer"><span>Open Vet · MVP 0.1</span><span>{session.clinicName} <i>·</i> CRC (₡)</span></footer>
       </div>
     </main>
@@ -756,7 +819,7 @@ function AssistantDemo({ data }: { data: VetAIData }) {
   </section>
 }
 
-function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName: string; isDemo: boolean; exportBackup: () => void; resetDemo: () => void }) {
+function Settings({ clinicId, role, clinicName, isDemo, initialInviteCode, exportBackup, resetDemo }: { clinicId: string; role: 'owner' | 'member'; clinicName: string; isDemo: boolean; initialInviteCode: string; exportBackup: () => void; resetDemo: () => void }) {
   const [haciendaStatus, setHaciendaStatus] = useState<{ configured: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; username?: string; updatedAt?: string } | null>(null)
   const [haciendaLoading, setHaciendaLoading] = useState(false)
   const [haciendaSaving, setHaciendaSaving] = useState(false)
@@ -764,15 +827,15 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
   const [haciendaError, setHaciendaError] = useState('')
 
   const loadHaciendaStatus = async () => {
+    if (isDemo || role !== 'owner') return
     const user = firebaseAuth?.currentUser
     if (!user) return
     setHaciendaLoading(true)
     setHaciendaError('')
     try {
       const token = await user.getIdToken()
-      const response = await fetch('/api/hacienda/credentials', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
-      const payload = await response.json() as typeof haciendaStatus & { error?: string }
-      if (!response.ok) throw new Error(payload?.error || 'No se pudo consultar la configuración de TRIBU.')
+      const response = await fetch(`/api/hacienda/credentials?clinicId=${encodeURIComponent(clinicId)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+      const payload = await readApiJson<NonNullable<typeof haciendaStatus>>(response)
       setHaciendaStatus(payload)
     } catch (error) {
       setHaciendaError(error instanceof Error ? error.message : 'No se pudo consultar la configuración de TRIBU.')
@@ -783,7 +846,7 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
 
   useEffect(() => {
     if (!isDemo) void loadHaciendaStatus()
-  }, [isDemo])
+  }, [isDemo, role, clinicId])
 
   const saveHaciendaCredentials = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -816,6 +879,7 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          clinicId,
           environment: formData.get('environment'),
           taxpayerIdType: formData.get('taxpayerIdType'),
           taxpayerId: formData.get('taxpayerId'),
@@ -825,8 +889,8 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
           p12Pin: formData.get('p12Pin'),
         }),
       })
-      const payload = await response.json() as { configured?: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; updatedAt?: string; error?: string }
-      if (!response.ok) throw new Error(payload.error || 'No se pudieron validar las credenciales.')
+      const payload = await readApiJson<{ configured?: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; username?: string; updatedAt?: string }>(response)
+      if (!payload.configured) throw new Error('El servidor no confirmó las credenciales.')
       setHaciendaStatus(payload as NonNullable<typeof haciendaStatus>)
       setHaciendaMessage('Acceso de Hacienda y certificado validados; las credenciales se guardaron cifradas en el servidor.')
       form.reset()
@@ -842,9 +906,8 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
       const user = firebaseAuth?.currentUser
       if (!user) throw new Error('Vuelve a iniciar sesión para quitar las credenciales.')
       const token = await user.getIdToken()
-      const response = await fetch('/api/hacienda/credentials', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
-      const payload = await response.json() as { error?: string }
-      if (!response.ok) throw new Error(payload.error || 'No se pudieron eliminar las credenciales.')
+      const response = await fetch(`/api/hacienda/credentials?clinicId=${encodeURIComponent(clinicId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+      await readApiJson<{ configured: false }>(response)
       setHaciendaStatus({ configured: false })
       setHaciendaMessage('Se eliminaron las credenciales guardadas en el servidor.')
       setHaciendaError('')
@@ -861,14 +924,15 @@ function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName:
     </section>
     <section className="panel settings-panel">
       <div className="panel-heading"><div><span className="eyebrow">DATOS</span><h2>{isDemo ? 'Almacenamiento local' : 'Base de datos Firestore'}</h2></div><span className="local-chip"><i /> {isDemo ? 'Solo este navegador' : 'Espacio privado'}</span></div>
-      <p className="settings-copy">{isDemo ? 'El modo demo guarda ejemplos en este navegador. Los datos de demostración se pueden restaurar desde aquí.' : 'Los registros se sincronizan en Firestore y el acceso queda aislado por cuenta de Firebase. El nombre de clínica es una etiqueta; invitar a más usuarios y compartir un espacio entre cuentas será una etapa posterior.'}</p>
+      <p className="settings-copy">{isDemo ? 'El modo demo guarda ejemplos en este navegador. Los datos de demostración se pueden restaurar desde aquí.' : 'Los registros de esta clínica se sincronizan en Firestore y los comparten las cuentas con membresía activa. La persona propietaria administra invitaciones y accesos.'}</p>
       <div className="settings-action"><div><strong>Descargar respaldo</strong><span>Guarda una copia JSON de los registros actuales.</span></div><Button variant="outline" icon="download" onClick={exportBackup}>Descargar</Button></div>
       {isDemo && <div className="settings-action"><div><strong>Restaurar datos de demostración</strong><span>Vuelve a cargar los ejemplos iniciales.</span></div><Button variant="ghost" onClick={resetDemo}>Restaurar</Button></div>}
     </section>
+    {!isDemo && <ClinicTeam key={clinicId} clinicId={clinicId} role={role} initialInviteCode={initialInviteCode} />}
     <section className="panel settings-panel full-span">
       <div className="panel-heading"><div><span className="eyebrow">FACTURACIÓN ELECTRÓNICA</span><h2>Hacienda / TRIBU-CR</h2></div><span className={haciendaStatus?.configured ? 'local-chip' : 'pending-chip'}>{haciendaStatus?.configured ? 'Acceso validado' : 'Emisión fiscal pendiente'}</span></div>
       <p className="settings-copy">Los comprobantes actuales siguen siendo borradores internos. Puedes preparar aquí la conexión segura: el servidor valida tu usuario/contraseña y el certificado .p12; el SDK obtiene el token temporal de Hacienda. Esto aún no envía facturas.</p>
-      {isDemo ? <div className="hacienda-message">La conexión tributaria solo está disponible en una cuenta autenticada, nunca en el modo demo.</div> : <>
+      {isDemo ? <div className="hacienda-message">La conexión tributaria solo está disponible en una cuenta autenticada, nunca en el modo demo.</div> : role !== 'owner' ? <div className="hacienda-message">Solo la persona propietaria de la clínica puede administrar las credenciales de Hacienda.</div> : <>
         {haciendaStatus?.configured && <div className="hacienda-credential-status"><strong>Credenciales guardadas y cifradas</strong><span>{haciendaStatus.environment === 'sandbox' ? 'Pruebas (sandbox)' : 'Producción'} · Identificación {haciendaStatus.taxpayerId} · Usuario {haciendaStatus.username}</span><Button variant="ghost" onClick={() => { void removeHaciendaCredentials() }}>Eliminar conexión</Button></div>}
         {haciendaError && <div className="hacienda-message hacienda-error" role="alert">{haciendaError}</div>}
         {haciendaMessage && <div className="hacienda-message hacienda-success" role="status">{haciendaMessage}</div>}

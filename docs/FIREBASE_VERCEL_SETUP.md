@@ -11,7 +11,7 @@ Esta guía configura el acceso, Firestore para registros clínicos y el almacena
 5. En **Build → Firestore Database**, crea una base de datos en modo **Native**.
 6. Publica las reglas de [firestore.rules](../firestore.rules): puedes copiarlas en **Firestore → Rules** y pulsar **Publish**, o usar Firebase CLI con `firebase deploy --only firestore:rules`.
 
-Las reglas permiten al usuario autenticado leer y escribir solo las colecciones operativas dentro de su propio UID. La ruta privada usada para secretos de Hacienda no está en la lista permitida y queda denegada desde el navegador. Las credenciales de servidor usan Firebase Admin, que no pasa por las reglas del cliente.
+Las reglas permiten a usuarios autenticados leer y escribir las colecciones operativas de una clínica únicamente si tienen una membresía activa. Las membresías, los índices de cuenta, invitaciones y credenciales privadas de Hacienda quedan denegados al navegador. Firebase Admin las gestiona desde las funciones del servidor y no pasa por las reglas del cliente.
 
 ## 2. Variables públicas del cliente Firebase
 
@@ -60,15 +60,17 @@ Pega el resultado como valor secreto de Vercel. Guárdalo también en un gestor 
 
 La carpeta `api/` contiene funciones Node de Vercel; la ruta de Configuración de Open Vet las usa para validar y guardar la conexión tributaria. `npm run dev` inicia solo Vite; para probar funciones Vercel en local se requiere Vercel CLI y `vercel dev` con sus variables privadas configuradas localmente.
 
-## 5. Datos y separación por cuenta
+## 5. Clínicas compartidas y datos
 
-Al iniciar sesión, los registros se cargan y sincronizan en Firestore bajo `clinics/{Firebase UID}/{colección}/{registro}`. Las cuentas nuevas empiezan vacías. Si una cuenta tenía registros manuales locales y Firestore está vacío, la app migra esos registros una vez al iniciar sesión y luego retira la copia local. Los registros de ejemplo se filtran y permanecen solo en el modo demo.
+Al iniciar sesión, si la cuenta no tiene clínica, puede crear una o unirse con un código de invitación que genera la persona propietaria. El código se puede usar por varias cuentas hasta que se renueve; al renovarlo, el anterior se revoca. Compártelo solo con el equipo autorizado. La persona propietaria puede ver la lista de miembros, renovar la invitación y retirar accesos desde **Configuración → Acceso compartido**. Los demás miembros pueden trabajar con los datos clínicos compartidos, pero no administrar miembros ni credenciales de Hacienda.
 
-El campo de clínica sigue siendo una etiqueta: hoy cada UID tiene su propio espacio. Invitar a varias personas al mismo espacio requiere membresías y roles, que aún no están implementados.
+Los registros se sincronizan bajo `clinics/{clinicId}/{colección}/{registro}`. Las membresías se guardan en Firestore y solo las funciones autenticadas del servidor pueden crearlas o modificarlas. Las reglas que acabas de desplegar en Firebase deben sustituirse por la versión actual de [firestore.rules](../firestore.rules) y publicarse para activar el aislamiento por membresía; publicar reglas no requiere redeploy de Vercel. Los cambios de la app sí requieren un nuevo despliegue de Vercel.
+
+Las cuentas que ya tenían datos mantienen su espacio anterior: para compartirlo, la cuenta propietaria crea la clínica con el mismo UID interno y conserva los registros en esa ruta. Si otra cuenta ya tenía un espacio propio antes de unirse a otra clínica, esos datos antiguos no se fusionan automáticamente; consérvalos o expórtalos antes de cambiar de espacio. Cuentas nuevas empiezan vacías y las muestras siguen exclusivas del modo demo.
 
 ## 6. Guardar las credenciales de Hacienda
 
-Después de iniciar sesión en la aplicación publicada, ve a **Configuración → Hacienda / TRIBU-CR**. Selecciona **Pruebas (sandbox)** y completa el tipo/número de identificación, usuario y contraseña IDP de Hacienda, el archivo criptográfico `.p12` y su PIN. El formulario manda los valores por HTTPS a una función autenticada; el servidor valida el acceso con Hacienda y abre el certificado antes de cifrarlos con AES-256-GCM y guardarlos en un documento privado de Firestore. La pantalla muestra solo identificación y usuario enmascarados, y permite borrar el registro.
+Después de iniciar sesión como propietaria de la clínica, ve a **Configuración → Hacienda / TRIBU-CR**. Selecciona **Pruebas (sandbox)** y completa el tipo/número de identificación, usuario y contraseña IDP de Hacienda, el archivo criptográfico `.p12` y su PIN. El formulario manda los valores por HTTPS a una función autenticada; el servidor valida el acceso con Hacienda y abre el certificado antes de cifrarlos con AES-256-GCM y guardarlos en un documento privado de Firestore por clínica. La pantalla muestra solo identificación y usuario enmascarados, y permite borrar el registro. Los miembros no propietarios no pueden administrarlo.
 
 El token temporal no se solicita para pegar en la pantalla: el SDK lo obtiene desde el servidor usando las credenciales IDP. No compartas aquí usuario, contraseña, PIN, certificado, clave privada ni token. Primero prueba con credenciales y certificado de sandbox.
 

@@ -1,0 +1,202 @@
+import { createHash, randomBytes } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+
+interface ApiRequest extends IncomingMessage {
+  body?: unknown
+}
+
+type ApiResponse = ServerResponse<IncomingMessage> & {
+  status: (statusCode: number) => ApiResponse
+  json: (value: unknown) => void
+}
+
+type MemberRole = 'owner' | 'member'
+
+const responseJson = (response: ApiResponse, status: number, value: unknown) => {
+  response.setHeader('Cache-Control', 'no-store, max-age=0')
+  response.setHeader('Content-Type', 'application/json; charset=utf-8')
+  response.status(status).json(value)
+}
+
+const getBody = (request: ApiRequest): Record<string, unknown> => {
+  if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)) return {}
+  return request.body as Record<string, unknown>
+}
+
+const cleanClinicName = (input: unknown) => typeof input === 'string' ? input.trim().replace(/\s+/g, ' ').slice(0, 80) : ''
+const normalizeJoinCode = (input: unknown) => typeof input === 'string' ? input.trim().toUpperCase().replace(/[\s-]/g, '') : ''
+const validDocumentId = (input: unknown): input is string => typeof input === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(input)
+const hashJoinCode = (normalizedCode: string) => createHash('sha256').update(normalizedCode).digest('hex')
+const newJoinCode = () => `OV-${randomBytes(16).toString('hex').toUpperCase()}`
+const codeIsValid = (code: string) => /^OV[0-9A-F]{32}$/.test(code)
+
+const clinicSummary = (clinicId: string, clinicName: string, role: MemberRole) => ({ clinicId, clinicName, role })
+
+export default async function handler(request: ApiRequest, response: ApiResponse) {
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    response.setHeader('Allow', 'GET, POST')
+    return responseJson(response, 405, { error: 'Método no permitido.' })
+  }
+
+  let uid: string | null
+  let admin: typeof import('../server/firebase-admin')
+  try {
+    admin = await import('../server/firebase-admin')
+    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
+  } catch {
+    return responseJson(response, 503, { error: 'Configura Firebase Admin en las variables privadas de Vercel.' })
+  }
+  if (!uid) return responseJson(response, 401, { error: 'Inicia sesión para administrar clínicas.' })
+
+  try {
+    const db = admin.getAdminFirestore()
+    if (request.method === 'GET') {
+      const url = new URL(request.url || '/', 'https://openvet.local')
+      const clinicId = url.searchParams.get('clinicId')
+      if (!clinicId) {
+        const index = await db.collection('users').doc(uid).collection('clinics').get()
+        return responseJson(response, 200, { memberships: index.docs.map((item) => ({ clinicId: item.id, ...item.data() })) })
+      }
+      if (!validDocumentId(clinicId)) return responseJson(response, 400, { error: 'La clínica seleccionada no es válida.' })
+
+      const callerRef = db.doc(`clinics/${clinicId}/members/${uid}`)
+      const caller = await callerRef.get()
+      if (!caller.exists || caller.data()?.active !== true || caller.data()?.role !== 'owner') return responseJson(response, 403, { error: 'Solo la persona propietaria puede administrar las cuentas de la clínica.' })
+      const memberDocs = await db.collection('clinics').doc(clinicId).collection('members').get()
+      return responseJson(response, 200, {
+        members: memberDocs.docs.map((item) => ({
+          uid: item.id,
+          email: item.data().email || '',
+          displayName: item.data().displayName || '',
+          role: item.data().role,
+          joinedAt: item.data().joinedAt,
+        })),
+      })
+    }
+
+    const body = getBody(request)
+    const action = body.action
+    const { getAuth } = await import('firebase-admin/auth')
+    const callerRecord = await getAuth(admin.getAdminApp()).getUser(uid)
+    const callerName = callerRecord.displayName || callerRecord.email?.split('@')[0] || 'Usuario Open Vet'
+    const callerEmail = callerRecord.email || ''
+    const callerMember = (clinicId: string) => db.doc(`clinics/${clinicId}/members/${uid}`)
+
+    if (action === 'create') {
+      const clinicName = cleanClinicName(body.clinicName)
+      if (clinicName.length < 2) return responseJson(response, 400, { error: 'Escribe un nombre de clínica de al menos 2 caracteres.' })
+
+      // Reuse the first account's UID as the clinic ID so its existing records
+      // in clinics/{uid}/{collection}/{recordId} remain in place.
+      const clinicId = uid
+      const code = newJoinCode()
+      const codeHash = hashJoinCode(normalizeJoinCode(code))
+      const clinicRef = db.collection('clinics').doc(clinicId)
+      const memberRef = callerMember(clinicId)
+      const indexRef = db.doc(`users/${uid}/clinics/${clinicId}`)
+      const inviteRef = db.doc(`clinicInvites/${codeHash}`)
+      const privateRef = db.doc(`clinics/${clinicId}/private/settings`)
+      const now = new Date().toISOString()
+
+      await db.runTransaction(async (transaction) => {
+        const [clinic, member, invite] = await Promise.all([
+          transaction.get(clinicRef), transaction.get(memberRef), transaction.get(inviteRef),
+        ])
+        if (clinic.exists || member.exists) throw new Error('CLINIC_ALREADY_EXISTS')
+        if (invite.exists) throw new Error('INVITE_COLLISION')
+        transaction.set(clinicRef, { clinicName, ownerUid: uid, createdAt: now, updatedAt: now })
+        transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'owner', active: true, joinedAt: now })
+        transaction.set(indexRef, { clinicName, role: 'owner', joinedAt: now })
+        transaction.set(privateRef, { joinCodeHash: codeHash, joinCodeMasked: `${code.slice(0, 7)}••••••••`, updatedAt: now }, { merge: true })
+        transaction.set(inviteRef, { clinicId, active: true, createdAt: now })
+      })
+
+      return responseJson(response, 201, { membership: clinicSummary(clinicId, clinicName, 'owner'), inviteCode: code })
+    }
+
+    if (action === 'join') {
+      const normalizedCode = normalizeJoinCode(body.joinCode)
+      if (!codeIsValid(normalizedCode)) return responseJson(response, 400, { error: 'El código de invitación no tiene el formato esperado.' })
+      const codeHash = hashJoinCode(normalizedCode)
+      const inviteRef = db.doc(`clinicInvites/${codeHash}`)
+      const invite = await inviteRef.get()
+      if (!invite.exists || invite.data()?.active !== true || typeof invite.data()?.clinicId !== 'string') {
+        return responseJson(response, 404, { error: 'El código no es válido o ya fue revocado. Pídele a la clínica uno nuevo.' })
+      }
+      const clinicId = invite.data()!.clinicId as string
+      if (!validDocumentId(clinicId)) return responseJson(response, 404, { error: 'El código de invitación no es válido.' })
+      const clinicRef = db.collection('clinics').doc(clinicId)
+      const memberRef = callerMember(clinicId)
+      const indexRef = db.doc(`users/${uid}/clinics/${clinicId}`)
+      const now = new Date().toISOString()
+      let clinicName = ''
+      let role: MemberRole = 'member'
+
+      await db.runTransaction(async (transaction) => {
+        const [currentInvite, clinic, member] = await Promise.all([
+          transaction.get(inviteRef), transaction.get(clinicRef), transaction.get(memberRef),
+        ])
+        if (!currentInvite.exists || currentInvite.data()?.active !== true || currentInvite.data()?.clinicId !== clinicId) throw new Error('INVITE_REVOKED')
+        if (!clinic.exists) throw new Error('CLINIC_NOT_FOUND')
+        clinicName = clinic.data()?.clinicName as string
+        if (member.exists && member.data()?.active === true) {
+          role = member.data()?.role === 'owner' ? 'owner' : 'member'
+        } else {
+          transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'member', active: true, joinedAt: now })
+          transaction.set(indexRef, { clinicName, role: 'member', joinedAt: now })
+        }
+      })
+
+      return responseJson(response, 200, { membership: clinicSummary(clinicId, clinicName, role) })
+    }
+
+    if (action === 'rotateInvite') {
+      const clinicId = typeof body.clinicId === 'string' ? body.clinicId : ''
+      if (!validDocumentId(clinicId)) return responseJson(response, 400, { error: 'Falta la clínica seleccionada.' })
+      const memberRef = callerMember(clinicId)
+      const privateRef = db.doc(`clinics/${clinicId}/private/settings`)
+      const code = newJoinCode()
+      const codeHash = hashJoinCode(normalizeJoinCode(code))
+      const inviteRef = db.doc(`clinicInvites/${codeHash}`)
+      const now = new Date().toISOString()
+      await db.runTransaction(async (transaction) => {
+        const [member, settings, invite] = await Promise.all([
+          transaction.get(memberRef), transaction.get(privateRef), transaction.get(inviteRef),
+        ])
+        if (!member.exists || member.data()?.role !== 'owner' || member.data()?.active !== true) throw new Error('NOT_OWNER')
+        if (invite.exists) throw new Error('INVITE_COLLISION')
+        const previousHash = settings.data()?.joinCodeHash
+        if (typeof previousHash === 'string') transaction.delete(db.doc(`clinicInvites/${previousHash}`))
+        transaction.set(inviteRef, { clinicId, active: true, createdAt: now })
+        transaction.set(privateRef, { joinCodeHash: codeHash, joinCodeMasked: `${code.slice(0, 7)}••••••••`, updatedAt: now }, { merge: true })
+      })
+      return responseJson(response, 200, { inviteCode: code })
+    }
+
+    if (action === 'removeMember') {
+      const clinicId = typeof body.clinicId === 'string' ? body.clinicId : ''
+      const memberUid = typeof body.memberUid === 'string' ? body.memberUid : ''
+      if (!validDocumentId(clinicId) || !validDocumentId(memberUid) || memberUid === uid) return responseJson(response, 400, { error: 'Selecciona otra cuenta de la clínica para quitar.' })
+      const ownerRef = callerMember(clinicId)
+      const targetRef = db.doc(`clinics/${clinicId}/members/${memberUid}`)
+      const targetIndexRef = db.doc(`users/${memberUid}/clinics/${clinicId}`)
+      await db.runTransaction(async (transaction) => {
+        const [owner, target] = await Promise.all([transaction.get(ownerRef), transaction.get(targetRef)])
+        if (!owner.exists || owner.data()?.role !== 'owner' || owner.data()?.active !== true) throw new Error('NOT_OWNER')
+        if (!target.exists || target.data()?.role === 'owner') throw new Error('INVALID_TARGET')
+        transaction.delete(targetRef)
+        transaction.delete(targetIndexRef)
+      })
+      return responseJson(response, 200, { removed: true })
+    }
+
+    return responseJson(response, 400, { error: 'Acción de clínica no reconocida.' })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : ''
+    if (code === 'NOT_OWNER') return responseJson(response, 403, { error: 'Solo la persona propietaria puede administrar esta clínica.' })
+    if (code === 'INVALID_TARGET') return responseJson(response, 400, { error: 'No se puede quitar a la persona propietaria.' })
+    if (code === 'CLINIC_ALREADY_EXISTS') return responseJson(response, 409, { error: 'Esta cuenta ya tiene una clínica creada. Inicia sesión en ella o únete con un código de otra clínica.' })
+    if (code === 'CLINIC_NOT_FOUND' || code === 'INVITE_REVOKED') return responseJson(response, 404, { error: 'El código de invitación no es válido o la invitación fue revocada.' })
+    return responseJson(response, 503, { error: 'No se pudo completar la operación de clínica. Revisa Firebase Admin y vuelve a intentarlo.' })
+  }
+}

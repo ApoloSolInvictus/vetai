@@ -1,6 +1,4 @@
-import { Environment, HaciendaClient, loadP12 } from '@dojocoding/hacienda-sdk'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { getAdminFirestore, verifyFirebaseRequest } from '../../server/firebase-admin'
 import {
   encryptCredentials,
   validateHaciendaCredentials,
@@ -42,15 +40,33 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   }
 
   let uid: string | null
+  let admin: typeof import('../../server/firebase-admin')
   try {
-    uid = await verifyFirebaseRequest(request.headers.authorization)
+    admin = await import('../../server/firebase-admin')
+    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
     return respond(response, 503, { error: 'El servidor no está configurado para verificar cuentas Firebase. Revisa las variables privadas de Vercel.' })
   }
   if (!uid) return respond(response, 401, { error: 'Inicia sesión para administrar la conexión de Hacienda.' })
 
   try {
-    const credentialsRef = getAdminFirestore().doc(`clinics/${uid}/private/hacienda`)
+    const db = admin.getAdminFirestore()
+    let body: unknown
+    if (request.method === 'POST') {
+      try {
+        body = await readRequestBody(request)
+      } catch {
+        return respond(response, 400, { error: 'El formulario está incompleto o supera el tamaño permitido.' })
+      }
+    }
+    const bodyClinicId = body && typeof body === 'object' ? (body as Record<string, unknown>).clinicId : undefined
+    const url = new URL(request.url || '/', 'https://openvet.local')
+    const clinicId = typeof bodyClinicId === 'string' ? bodyClinicId : url.searchParams.get('clinicId') || ''
+    if (!clinicId || !/^[A-Za-z0-9_-]{1,128}$/.test(clinicId)) return respond(response, 400, { error: 'Falta la clínica seleccionada.' })
+    const member = await db.doc(`clinics/${clinicId}/members/${uid}`).get()
+    if (!member.exists || member.data()?.active !== true) return respond(response, 403, { error: 'Tu cuenta no pertenece a esta clínica.' })
+    if (member.data()?.role !== 'owner') return respond(response, 403, { error: 'Solo la persona propietaria puede administrar las credenciales de Hacienda.' })
+    const credentialsRef = db.doc(`clinics/${clinicId}/private/hacienda`)
 
     if (request.method === 'GET') {
       const snapshot = await credentialsRef.get()
@@ -71,29 +87,19 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       return respond(response, 200, { configured: false })
     }
 
-    let input: unknown
-    try {
-      input = await readRequestBody(request)
-    } catch {
-      return respond(response, 400, { error: 'El formulario está incompleto o supera el tamaño permitido.' })
-    }
-    const credentials = validateHaciendaCredentials(input)
+    const credentials = validateHaciendaCredentials(body)
     if (!credentials) return respond(response, 400, { error: 'Revisa el ambiente, identificación, usuario, contraseña, archivo .p12 y PIN.' })
 
     try {
+      const { Environment, HaciendaClient, loadP12 } = await import('@dojocoding/hacienda-sdk')
       const client = new HaciendaClient({
         environment: credentials.environment === 'sandbox' ? Environment.Sandbox : Environment.Production,
         credentials: { username: credentials.username, password: credentials.password },
       })
       await client.authenticate()
-    } catch {
-      return respond(response, 422, { error: 'Hacienda no pudo validar el acceso en ese ambiente. Revisa el usuario, contraseña y entorno.' })
-    }
-
-    try {
       await loadP12(Buffer.from(credentials.p12Base64, 'base64'), credentials.p12Pin)
     } catch {
-      return respond(response, 422, { error: 'No se pudo abrir el certificado .p12. Revisa el archivo y el PIN.' })
+      return respond(response, 422, { error: 'No se pudo cargar el SDK o validar las credenciales/certificado en ese ambiente. Revisa el usuario, contraseña, .p12 y PIN.' })
     }
 
     const encrypted = encryptCredentials(credentials)
