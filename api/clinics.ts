@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { getAdminAuth, getAdminFirestore, verifyFirebaseRequest } from '../server/firebase-admin.js'
 
 interface ApiRequest extends IncomingMessage {
   body?: unknown
@@ -39,17 +40,15 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   }
 
   let uid: string | null
-  let admin: typeof import('../server/firebase-admin')
   try {
-    admin = await import('../server/firebase-admin.js')
-    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
+    uid = await verifyFirebaseRequest(request.headers.authorization)
   } catch {
     return responseJson(response, 503, { error: 'Configura Firebase Admin en las variables privadas de Vercel.' })
   }
   if (!uid) return responseJson(response, 401, { error: 'Inicia sesión para administrar clínicas.' })
 
   try {
-    const db = admin.getAdminFirestore()
+    const db = getAdminFirestore()
     if (request.method === 'GET') {
       const url = new URL(request.url || '/', 'https://openvet.local')
       const clinicId = url.searchParams.get('clinicId')
@@ -76,8 +75,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
 
     const body = getBody(request)
     const action = body.action
-    const { getAuth } = await import('firebase-admin/auth')
-    const callerRecord = await getAuth(admin.getAdminApp()).getUser(uid)
+    const callerRecord = await getAdminAuth().getUser(uid)
     const callerName = callerRecord.displayName || callerRecord.email?.split('@')[0] || 'Usuario Open Vet'
     const callerEmail = callerRecord.email || ''
     const callerMember = (clinicId: string) => db.doc(`clinics/${clinicId}/members/${uid}`)

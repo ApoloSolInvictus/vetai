@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { StoredHaciendaCredentials } from '../../server/hacienda-credentials.js'
+import { encryptCredentials, validateHaciendaCredentials, type StoredHaciendaCredentials } from '../../server/hacienda-credentials.js'
+import { getAdminFirestore, verifyFirebaseRequest } from '../../server/firebase-admin.js'
 
 interface ApiRequest extends IncomingMessage {
   body?: unknown
@@ -36,17 +37,15 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   }
 
   let uid: string | null
-  let admin: typeof import('../../server/firebase-admin')
   try {
-    admin = await import('../../server/firebase-admin.js')
-    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
+    uid = await verifyFirebaseRequest(request.headers.authorization)
   } catch {
     return respond(response, 503, { error: 'El servidor no está configurado para verificar cuentas Firebase. Revisa las variables privadas de Vercel.' })
   }
   if (!uid) return respond(response, 401, { error: 'Inicia sesión para administrar la conexión de Hacienda.' })
 
   try {
-    const db = admin.getAdminFirestore()
+    const db = getAdminFirestore()
     let body: unknown
     if (request.method === 'POST') {
       try {
@@ -83,13 +82,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       return respond(response, 200, { configured: false })
     }
 
-    let credentialsTools: typeof import('../../server/hacienda-credentials.js')
-    try {
-      credentialsTools = await import('../../server/hacienda-credentials.js')
-    } catch {
-      return respond(response, 503, { error: 'El servidor no pudo cargar el módulo seguro de credenciales. Revisa el despliegue de Vercel.' })
-    }
-    const credentials = credentialsTools.validateHaciendaCredentials(body)
+    const credentials = validateHaciendaCredentials(body)
     if (!credentials) return respond(response, 400, { error: 'Revisa el ambiente, identificación, usuario, contraseña, archivo .p12 y PIN.' })
 
     try {
@@ -104,7 +97,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       return respond(response, 422, { error: 'No se pudo cargar el SDK o validar las credenciales/certificado en ese ambiente. Revisa el usuario, contraseña, .p12 y PIN.' })
     }
 
-    const encrypted = credentialsTools.encryptCredentials(credentials)
+    const encrypted = encryptCredentials(credentials)
     await credentialsRef.set(encrypted)
     return respond(response, 200, {
       configured: true,
