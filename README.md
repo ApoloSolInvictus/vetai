@@ -1,6 +1,6 @@
-# VetAI
+# Open Vet
 
-Aplicación web inicial para gestionar el trabajo de una veterinaria en Costa Rica: clientes, pacientes de distintas especies, agenda, consultas, vacunas, inventario y cobros.
+Open Vet es una aplicación web inicial para gestionar el trabajo de una veterinaria en Costa Rica: clientes, pacientes de distintas especies, agenda, consultas, vacunas, inventario y cobros.
 
 ## Iniciar
 

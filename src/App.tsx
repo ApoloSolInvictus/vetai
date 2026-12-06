@@ -126,7 +126,7 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
   const today = todayCR()
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}>
     <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div className="modal-head"><div><span className="eyebrow">VETAI · CLÍNICA</span><h2 id="modal-title">{labels[kind] ?? 'Nuevo registro'}</h2></div><button className="icon-button" onClick={close} aria-label="Cerrar"><Icon name="close" /></button></div>
+      <div className="modal-head"><div><span className="eyebrow">OPEN VET · CLÍNICA</span><h2 id="modal-title">{labels[kind] ?? 'Nuevo registro'}</h2></div><button className="icon-button" onClick={close} aria-label="Cerrar"><Icon name="close" /></button></div>
       <form onSubmit={submit}>
         <div className="form-grid">
           {kind === 'client' && <>
@@ -237,7 +237,7 @@ export default function App() {
   }
 
   const session: Session | null = demoMode
-    ? { uid: 'demo', email: 'demo@vetai.test', displayName: 'Demo VetAI', isDemo: true, clinicName: activeClinic || 'Clínica VetAI' }
+    ? { uid: 'demo', email: 'demo@vetai.test', displayName: 'Demo Open Vet', isDemo: true, clinicName: activeClinic || 'Clínica Open Vet' }
     : firebaseUser ? { uid: firebaseUser.uid, email: firebaseUser.email, displayName: firebaseUser.displayName, isDemo: false, clinicName: activeClinic || 'Mi clínica' } : null
 
   const logout = async () => {
@@ -245,7 +245,7 @@ export default function App() {
     else if (firebaseAuth) await signOut(firebaseAuth)
   }
 
-  if (authLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando VetAI…</span></div>
+  if (authLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando Open Vet…</span></div>
   if (!session) return <Login initialClinic={activeClinic} onSelectClinic={selectClinic} onDemo={(clinic) => { selectClinic(clinic); setDemoMode(true) }} />
   return <ClinicApp key={session.uid} session={session} logout={logout} />
 }
@@ -402,7 +402,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `vetai-respaldo-${today}.json`
+    anchor.download = `open-vet-respaldo-${today}.json`
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     setNotice('Respaldo descargado.')
@@ -420,19 +420,19 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
   const primaryLabel = section === 'agenda' ? 'Nueva cita' : section === 'vacunas' ? 'Registrar vacuna' : section === 'inventario' ? 'Agregar producto' : section === 'facturacion' ? 'Nuevo cobro' : section === 'historial' ? 'Nueva consulta' : 'Nuevo paciente'
 
   const nav = <>
-    <div className="brand"><div className="brand-mark"><Icon name="paw" size={23} /></div><div><strong>vetai</strong><span>GESTIÓN VETERINARIA</span></div><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><Icon name="close" /></button></div>
+    <div className="brand"><div className="brand-mark"><Icon name="paw" size={23} /></div><div><strong>Open Vet</strong><span>GESTIÓN VETERINARIA</span></div><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><Icon name="close" /></button></div>
     <div className="clinic-switcher"><div className="clinic-avatar">{clinicInitials}</div><div><strong>{session.clinicName}</strong><span>San José, Costa Rica</span></div><span className="switch-chevron">⌄</span></div>
     <nav className="side-nav" aria-label="Navegación principal">
       {['CLÍNICA', 'GESTIÓN', 'ADMINISTRACIÓN'].map((group) => <div key={group} className="nav-group"><span className="nav-heading">{group}</span>{navItems.filter((item) => item.group === group).map((item) => <button key={item.id} onClick={() => { setSection(item.id); setMobileNav(false); setSearch('') }} className={`nav-item ${section === item.id ? 'nav-active' : ''}`}><Icon name={item.icon} /><span>{item.label}</span>{item.id === 'vacunas' && dueVaccines > 0 && <b className="nav-count">{dueVaccines}</b>}</button>)}</div>)}
     </nav>
-    <div className="sidebar-bottom"><div className="sidebar-help"><span className="help-spark">✦</span><div><strong>¿Necesitas ayuda?</strong><span>Centro de soporte VetAI</span></div><Icon name="chevron" size={15} /></div><div className="profile-row"><div className="profile-avatar">{profileInitials}</div><div className="profile-copy"><strong>{profileName}</strong><span>{session.isDemo ? 'Demo · datos locales' : session.email}</span></div><button className="icon-button profile-menu" aria-label="Abrir configuración" onClick={() => setSection('configuracion')}><Icon name="settings" size={15} /></button><button className="icon-button profile-menu" aria-label="Cerrar sesión" onClick={() => { void logout() }}><Icon name="logout" size={15} /></button></div></div>
+    <div className="sidebar-bottom"><div className="sidebar-help"><span className="help-spark">✦</span><div><strong>¿Necesitas ayuda?</strong><span>Centro de soporte Open Vet</span></div><Icon name="chevron" size={15} /></div><div className="profile-row"><div className="profile-avatar">{profileInitials}</div><div className="profile-copy"><strong>{profileName}</strong><span>{session.isDemo ? 'Demo · datos locales' : session.email}</span></div><button className="icon-button profile-menu" aria-label="Abrir configuración" onClick={() => setSection('configuracion')}><Icon name="settings" size={15} /></button><button className="icon-button profile-menu" aria-label="Cerrar sesión" onClick={() => { void logout() }}><Icon name="logout" size={15} /></button></div></div>
   </>
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>{nav}</aside>
     {mobileNav && <button className="mobile-scrim" aria-label="Cerrar menú" onClick={() => setMobileNav(false)} />}
     <main className="main-area">
-      <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Abrir menú"><Icon name="menu" /></button><div className="breadcrumbs"><span>VetAI</span><Icon name="chevron" size={13} /><strong>{current.title}</strong></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar paciente o cliente..." aria-label="Buscar" /></label><button className="icon-button notification-button" aria-label="Ver vacunas pendientes" onClick={() => setSection('vacunas')}><Icon name="bell" /><i /></button><span className="topbar-divider" /><div className="topbar-user"><div className="topbar-avatar">{profileInitials}</div><span>{profileName}</span><span className="switch-chevron">⌄</span></div></div></header>
+      <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Abrir menú"><Icon name="menu" /></button><div className="breadcrumbs"><span>Open Vet</span><Icon name="chevron" size={13} /><strong>{current.title}</strong></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar paciente o cliente..." aria-label="Buscar" /></label><button className="icon-button notification-button" aria-label="Ver vacunas pendientes" onClick={() => setSection('vacunas')}><Icon name="bell" /><i /></button><span className="topbar-divider" /><div className="topbar-user"><div className="topbar-avatar">{profileInitials}</div><span>{profileName}</span><span className="switch-chevron">⌄</span></div></div></header>
       <div className="content-wrap">
         <div className="page-heading"><div><div className="date-kicker">{section === 'dashboard' ? longDate() : `${session.clinicName} · COSTA RICA`}</div><h1>{current.title}</h1><p>{current.subtitle}</p></div>{showHeaderAction && <div className="page-actions">{section === 'dashboard' && <Button variant="secondary" icon="calendar" onClick={() => setSection('agenda')}>Ver agenda</Button>}<Button icon="plus" onClick={() => openModal(primaryAction)}>{primaryLabel}</Button></div>}</div>
         <div className="demo-banner"><span className="demo-dot" /><div><strong>Entorno de demostración</strong><span>Los datos se guardan en este navegador. Aún no se emiten comprobantes electrónicos ante Hacienda.</span></div><button className="banner-link" onClick={() => setSection('configuracion')}>Ver detalles <Icon name="chevron" size={13} /></button></div>
@@ -446,7 +446,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
         {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} />}
         {section === 'reportes' && <><Reports data={data} /><AssistantDemo data={data} /></>}
         {section === 'configuracion' && <Settings clinicName={session.clinicName} exportBackup={exportBackup} resetDemo={resetDemo} />}
-        <footer className="app-footer"><span>VetAI · MVP 0.1</span><span>{session.clinicName} <i>·</i> CRC (₡)</span></footer>
+        <footer className="app-footer"><span>Open Vet · MVP 0.1</span><span>{session.clinicName} <i>·</i> CRC (₡)</span></footer>
       </div>
     </main>
     {modal && <Modal kind={modal} data={data} close={() => setModal(null)} submit={addRecord} />}
@@ -606,7 +606,7 @@ function AssistantDemo({ data }: { data: VetAIData }) {
     setSummary(`Resumen de prueba: ${relevant}${sentences.length > 3 ? ' …' : ''}`)
   }
   return <section className="panel assistant-panel">
-    <div className="assistant-heading"><div><span className="eyebrow">ASISTENTE VETAI · PRUEBA</span><h2>Comandos y reportes</h2><p>Simulaciones locales. No se llama a OpenAI y no se necesita API key.</p></div><span className="demo-ai-chip">MODO DEMO</span></div>
+    <div className="assistant-heading"><div><span className="eyebrow">ASISTENTE OPEN VET · PRUEBA</span><h2>Comandos y reportes</h2><p>Simulaciones locales. No se llama a OpenAI y no se necesita API key.</p></div><span className="demo-ai-chip">MODO DEMO</span></div>
     <div className="assistant-grid">
       <div className="assistant-block"><div className="assistant-block-title"><span className="assistant-icon">₡</span><div><strong>Cierre de caja</strong><small>Calculado desde cobros del día</small></div></div><Button icon="chart" onClick={closeCash}>Generar cierre de prueba</Button>{cashClose && <div className="assistant-output">{cashClose}</div>}</div>
       <div className="assistant-block"><div className="assistant-block-title"><span className="assistant-icon assistant-icon-purple">✎</span><div><strong>Resumen de reporte</strong><small>Pega texto o prueba el flujo de transcripción</small></div></div><textarea className="assistant-textarea" value={reportText} onChange={(event) => setReportText(event.target.value)} placeholder="Escribe o pega aquí el reporte de voz transcrito…" /><div className="assistant-actions"><Button variant="outline" onClick={fillSample}>Simular transcripción</Button><Button onClick={summarize}>Resumir prueba</Button></div>{summary && <div className="assistant-output">{summary}</div>}</div>

@@ -4,7 +4,7 @@ Esta guía activa el acceso por correo/contraseña y Google. El nombre o código
 
 ## 1. Crear la aplicación web de Firebase
 
-1. Entra a [Firebase Console](https://console.firebase.google.com/) y crea un proyecto para VetAI.
+1. Entra a [Firebase Console](https://console.firebase.google.com/) y crea un proyecto para Open Vet.
 2. En la vista general del proyecto, agrega una aplicación web (`</>`).
 3. Copia la configuración web que presenta Firebase. No uses una clave de cuenta de servicio en el navegador.
 

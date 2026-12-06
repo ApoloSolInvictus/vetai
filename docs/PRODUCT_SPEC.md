@@ -1,10 +1,10 @@
-# VetAI — definición inicial del producto
+# Open Vet — definición inicial del producto
 
 **Estado:** borrador 0.2 · **Etapa:** MVP inicial en construcción
 
 ## 1. Propósito
 
-VetAI busca reunir en una aplicación web el trabajo cotidiano de una veterinaria: atender pacientes, mantener sus historiales, organizar citas, indicar tratamientos, cobrar servicios y productos, controlar existencias y dar seguimiento.
+Open Vet busca reunir en una aplicación web el trabajo cotidiano de una veterinaria: atender pacientes, mantener sus historiales, organizar citas, indicar tratamientos, cobrar servicios y productos, controlar existencias y dar seguimiento.
 
 Debe servir como base común para clínicas que atienden distintas especies. La ficha clínica tendrá un núcleo compartido y permitirá registrar información particular de cada especie o tipo de práctica sin forzar el mismo formulario para un perro, un caballo, un ave o un grupo de animales de producción.
 
@@ -12,7 +12,7 @@ Debe servir como base común para clínicas que atienden distintas especies. La 
 
 Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación:
 
-- VetAI será una aplicación web en español y usable desde computadora, tableta y teléfono.
+- Open Vet será una aplicación web en español y usable desde computadora, tableta y teléfono.
 - El producto se diseñará para varias clínicas, con los datos de cada organización aislados de los demás clientes.
 - El modelo de paciente será multi-especie desde el inicio. Los primeros formularios y flujos clínicos se priorizarán con veterinarios piloto.
 - Primer mercado: Costa Rica. La configuración inicial usará español, colones y zona horaria America/Costa_Rica.

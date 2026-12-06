@@ -105,20 +105,20 @@ export default function Login({ onDemo, onSelectClinic, initialClinic }: LoginPr
 
   return <main className="login-page">
     <section className="login-story">
-      <div className="login-brand"><span className="login-brand-mark">🐾</span><span>vetai</span><i>GESTIÓN VETERINARIA</i></div>
+      <div className="login-brand"><span className="login-brand-mark">🐾</span><span>Open Vet</span><i>GESTIÓN VETERINARIA</i></div>
       <div className="login-story-copy"><span className="login-kicker"><i /> TU CLÍNICA, MÁS CERCA</span><h1>Todo el cuidado<br />en un solo lugar.</h1><p>Agenda, historiales, vacunas y seguimiento para cada especie que llega a tu clínica.</p><div className="login-species"><span>🐕</span><span>🐈</span><span>🐎</span><span>🦜</span><span>🐄</span><span>🐢</span><small>y muchos más</small></div></div>
-      <div className="login-story-footer"><span>Diseñado para la atención veterinaria en Costa Rica.</span><span>VetAI · MVP de prueba</span></div>
+      <div className="login-story-footer"><span>Diseñado para la atención veterinaria en Costa Rica.</span><span>Open Vet · MVP de prueba</span></div>
       <div className="login-orbit orbit-one" /><div className="login-orbit orbit-two" /><div className="login-orbit orbit-three" />
     </section>
     <section className="login-side"><div className="login-card">
-      <span className="login-card-kicker">BIENVENIDO A VETAI</span>
+      <span className="login-card-kicker">BIENVENIDO A OPEN VET</span>
       <h2>{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
       <p className="login-intro">{mode === 'login' ? 'Ingresa a tu espacio de trabajo veterinario.' : 'Registra una cuenta para empezar a organizar tu clínica.'}</p>
       <button className="google-button" type="button" onClick={signInGoogle} disabled={!firebaseReady || busy}><span className="google-g">G</span>{busy ? 'Conectando…' : mode === 'login' ? 'Continuar con Google' : 'Registrarse con Google'}</button>
       <div className="login-separator"><span /> <small>o continúa con tu correo</small> <span /></div>
       <form className="login-form" onSubmit={submit}>
         {mode === 'register' && <label>Nombre completo<input name="displayName" autoComplete="name" placeholder="Tu nombre" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required /></label>}
-        <label>Clínica o código<input name="clinic" autoComplete="organization" placeholder="Ej. Clínica VetAI o VETAI-SJ" value={clinic} onChange={(event) => setClinic(event.target.value)} required /></label>
+        <label>Clínica o código<input name="clinic" autoComplete="organization" placeholder="Ej. Clínica Open Vet o OPEN-SJ" value={clinic} onChange={(event) => setClinic(event.target.value)} required /></label>
         <label>Correo electrónico<input name="email" type="email" autoComplete="email" placeholder="nombre@clinica.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>Contraseña<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Mínimo 6 caracteres" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
         {mode === 'login' && <button className="forgot-link" type="button" onClick={resetPassword}>¿Olvidaste tu contraseña?</button>}
@@ -126,10 +126,10 @@ export default function Login({ onDemo, onSelectClinic, initialClinic }: LoginPr
         {message && <div className="login-message login-success" role="status">{message}</div>}
         <button className="login-submit" type="submit" disabled={!firebaseReady || busy}>{busy ? 'Un momento…' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}<span>→</span></button>
       </form>
-      <div className="login-switch">{mode === 'login' ? '¿Primera vez en VetAI?' : '¿Ya tienes una cuenta?'} <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setMessage('') }}>{mode === 'login' ? 'Crea tu cuenta' : 'Inicia sesión'}</button></div>
-      <button className="demo-login" type="button" onClick={() => onDemo(clinic.trim() || 'Clínica VetAI')}>Entrar al modo de demostración</button>
+      <div className="login-switch">{mode === 'login' ? '¿Primera vez en Open Vet?' : '¿Ya tienes una cuenta?'} <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setMessage('') }}>{mode === 'login' ? 'Crea tu cuenta' : 'Inicia sesión'}</button></div>
+      <button className="demo-login" type="button" onClick={() => onDemo(clinic.trim() || 'Clínica Open Vet')}>Entrar al modo de demostración</button>
       {!firebaseReady && <div className="firebase-hint"><span>ⓘ</span><p>El acceso con correo y Google se activa al configurar Firebase. El demo funciona sin claves.</p></div>}
-      <div className="login-terms">Al continuar aceptas las políticas de uso de VetAI.</div>
+      <div className="login-terms">Al continuar aceptas las políticas de uso de Open Vet.</div>
     </div><span className="login-support">¿Necesitas ayuda? <a href="mailto:soporte@vetai.app">Contacta soporte</a></span></section>
   </main>
 }

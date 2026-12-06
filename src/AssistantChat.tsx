@@ -102,7 +102,7 @@ export default function AssistantChat() {
   return <section className="chat-layout" aria-label="Asistente veterinario">
     <div className="panel chat-panel">
       <div className="chat-topline">
-        <div className="chat-title"><span className="chat-brand-mark">✦</span><div><span className="eyebrow">ASISTENTE VETAI</span><h2>Orientación veterinaria</h2><p>Prueba una conversación según tu perfil y especie.</p></div></div>
+        <div className="chat-title"><span className="chat-brand-mark">✦</span><div><span className="eyebrow">ASISTENTE OPEN VET</span><h2>Orientación veterinaria</h2><p>Prueba una conversación según tu perfil y especie.</p></div></div>
         <span className="demo-ai-chip">MODO DEMO</span>
       </div>
 
@@ -126,7 +126,7 @@ export default function AssistantChat() {
           {message.role === 'assistant' && <span className="chat-message-mark">✦</span>}
           <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : ''}`}><span className="chat-sender">{message.role === 'user' ? 'Tú' : audience === 'responsable' ? 'Asistente para responsables' : 'Asistente para profesionales'}</span><p>{message.text}</p></div>
         </div>)}
-        {busy && <div className="chat-message-row"><span className="chat-message-mark">✦</span><div className="chat-bubble"><span className="chat-sender">VetAI · prueba</span><p className="chat-typing">Preparando respuesta…</p></div></div>}
+        {busy && <div className="chat-message-row"><span className="chat-message-mark">✦</span><div className="chat-bubble"><span className="chat-sender">Open Vet · prueba</span><p className="chat-typing">Preparando respuesta…</p></div></div>}
         <div ref={endRef} />
       </div>
 
