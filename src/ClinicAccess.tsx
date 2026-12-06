@@ -8,16 +8,18 @@ export type ClinicMembership = { clinicId: string; clinicName: string; role: Cli
 type ClinicAccessProps = {
   user: User
   initialClinicName: string
+  initialInviteCode?: string
+  initialError?: string
   onConnected: (membership: ClinicMembership, inviteCode?: string) => void
   onLogout: () => void | Promise<void>
 }
 
-export default function ClinicAccess({ user, initialClinicName, onConnected, onLogout }: ClinicAccessProps) {
-  const [mode, setMode] = useState<'create' | 'join'>('create')
+export default function ClinicAccess({ user, initialClinicName, initialInviteCode = '', initialError = '', onConnected, onLogout }: ClinicAccessProps) {
+  const [mode, setMode] = useState<'create' | 'join'>(initialInviteCode ? 'join' : 'create')
   const [clinicName, setClinicName] = useState(initialClinicName)
-  const [joinCode, setJoinCode] = useState('')
+  const [joinCode, setJoinCode] = useState(initialInviteCode)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialError)
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -48,7 +50,7 @@ export default function ClinicAccess({ user, initialClinicName, onConnected, onL
       <span className="eyebrow">CUENTA {user.email ? `· ${user.email}` : ''}</span>
       <h1>Conecta tu clínica</h1>
       <p>Una clínica puede compartir historiales y agenda entre varias cuentas con un código de invitación autorizado.</p>
-      <div className="clinic-access-tabs"><button className={mode === 'create' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('create'); setError('') }}>Crear clínica</button><button className={mode === 'join' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('join'); setError('') }}>Unirme con código</button></div>
+      <div className="clinic-access-tabs"><button type="button" className={mode === 'create' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('create'); setError('') }}>Crear clínica</button><button type="button" className={mode === 'join' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('join'); setError('') }}>Unirme con código</button></div>
       <form className="clinic-access-form" onSubmit={(event) => { void submit(event) }}>
         {mode === 'create'
           ? <label className="form-field">Nombre de la clínica<input value={clinicName} onChange={(event) => setClinicName(event.target.value)} minLength={2} maxLength={80} required placeholder="Ej. Clínica Veterinaria Central" /></label>

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { dateOffset, emptyData, initialData, loadData, removeDemoSamples, storageKey } from './data'
 import { hasClinicRecords, readClinicData, syncClinicData } from './firestoreData'
 import AssistantChat from './AssistantChat'
-import Login from './Login'
+import Login, { pendingClinicInviteKey } from './Login'
 import ClinicAccess, { type ClinicMembership } from './ClinicAccess'
 import ClinicTeam from './ClinicTeam'
 import { readApiJson } from './api'
@@ -262,6 +262,9 @@ export default function App() {
   const [membershipRetry, setMembershipRetry] = useState(0)
   const [activeClinicId, setActiveClinicId] = useState('')
   const [pendingInvite, setPendingInvite] = useState<{ clinicId: string; code: string } | null>(null)
+  const [pendingLoginInviteCode, setPendingLoginInviteCode] = useState('')
+  const [pendingLoginInviteError, setPendingLoginInviteError] = useState('')
+  const [loginNotice, setLoginNotice] = useState('')
 
   useEffect(() => {
     if (!firebaseAuth) {
@@ -275,6 +278,9 @@ export default function App() {
         setMemberships([])
         setMembershipError('')
         setActiveClinicId('')
+        setPendingLoginInviteCode('')
+        setPendingLoginInviteError('')
+        setLoginNotice('')
       }
       setAuthLoading(false)
     })
@@ -288,24 +294,61 @@ export default function App() {
     let cancelled = false
     setMembershipLoading(true)
     setMembershipError('')
-    firebaseUser.getIdToken().then((token) => fetch('/api/clinics', {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    })).then(async (response) => {
-      const payload = await readApiJson<{ memberships?: ClinicMembership[] }>(response)
-      if (cancelled) return
-      const nextMemberships = payload.memberships || []
-      setMemberships(nextMemberships)
-      const savedClinicId = localStorage.getItem(`vetai-active-clinic-${firebaseUser.uid}`) || ''
-      const selected = nextMemberships.find((membership) => membership.clinicId === savedClinicId) || nextMemberships[0]
-      setActiveClinicId(selected?.clinicId || '')
-      setMembershipError('')
-    }).catch((error: unknown) => {
-      if (cancelled) return
-      setMembershipError(error instanceof Error ? error.message : 'No se pudieron consultar las clínicas de esta cuenta.')
-    }).finally(() => {
-      if (!cancelled) setMembershipLoading(false)
-    })
+    const loadMemberships = async () => {
+      try {
+        const token = await firebaseUser.getIdToken()
+        let joinedMembership: ClinicMembership | null = null
+        let inviteError = ''
+        let inviteCode = ''
+        try { inviteCode = sessionStorage.getItem(pendingClinicInviteKey)?.trim() ?? '' } catch { /* Continue without a prefilled invitation. */ }
+
+        if (inviteCode) {
+          try {
+            const joinResponse = await fetch('/api/clinics', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'join', joinCode: inviteCode }),
+            })
+            const joinPayload = await readApiJson<{ membership?: ClinicMembership }>(joinResponse)
+            if (!joinPayload.membership) throw new Error('No se pudo validar el código de invitación.')
+            joinedMembership = joinPayload.membership
+          } catch (error) {
+            inviteError = error instanceof Error ? error.message : 'El código de invitación no es válido o ya fue renovado.'
+          } finally {
+            try { sessionStorage.removeItem(pendingClinicInviteKey) } catch { /* Nothing else depends on browser storage. */ }
+          }
+        }
+
+        const response = await fetch('/api/clinics', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        })
+        const payload = await readApiJson<{ memberships?: ClinicMembership[] }>(response)
+        if (cancelled) return
+        const nextMemberships = payload.memberships || []
+        if (joinedMembership && !nextMemberships.some((membership) => membership.clinicId === joinedMembership?.clinicId)) {
+          nextMemberships.push(joinedMembership)
+        }
+        setMemberships(nextMemberships)
+        const savedClinicId = localStorage.getItem(`vetai-active-clinic-${firebaseUser.uid}`) || ''
+        const selected = (joinedMembership && nextMemberships.find((membership) => membership.clinicId === joinedMembership?.clinicId))
+          || nextMemberships.find((membership) => membership.clinicId === savedClinicId)
+          || nextMemberships[0]
+        setActiveClinicId(selected?.clinicId || '')
+        setPendingLoginInviteCode(inviteError && nextMemberships.length === 0 ? inviteCode : '')
+        setPendingLoginInviteError(inviteError && nextMemberships.length === 0 ? inviteError : '')
+        setLoginNotice(inviteError && nextMemberships.length > 0
+          ? `No se pudo usar el código de invitación: ${inviteError}`
+          : '')
+        setMembershipError('')
+      } catch (error) {
+        if (cancelled) return
+        setMembershipError(error instanceof Error ? error.message : 'No se pudieron consultar las clínicas de esta cuenta.')
+      } finally {
+        if (!cancelled) setMembershipLoading(false)
+      }
+    }
+    void loadMemberships()
     return () => { cancelled = true }
   }, [firebaseUser?.uid, membershipRetry])
 
@@ -333,6 +376,9 @@ export default function App() {
 
   const connectMembership = (membership: ClinicMembership, inviteCode?: string) => {
     if (inviteCode) setPendingInvite({ clinicId: membership.clinicId, code: inviteCode })
+    setPendingLoginInviteCode('')
+    setPendingLoginInviteError('')
+    setLoginNotice('')
     selectMembership(membership.clinicId)
     setMembershipLoading(true)
     setMembershipRetry((attempt) => attempt + 1)
@@ -342,12 +388,12 @@ export default function App() {
   if (!firebaseUser && !demoMode) return <Login initialClinic={activeClinic} onDemo={(clinic) => { selectDemoClinic(clinic); setDemoMode(true) }} />
   if (firebaseUser && membershipLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Buscando las clínicas de tu cuenta…</span></div>
   if (firebaseUser && membershipError) return <div className="auth-loading"><div className="loading-mark">🐾</div><h2>No se pudo cargar tu acceso</h2><p>{membershipError}</p><div className="cloud-loading-actions"><Button onClick={() => setMembershipRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div></div>
-  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} onConnected={connectMembership} onLogout={logout} />
+  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onLogout={logout} />
   if (!session) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando el espacio de clínica…</span></div>
-  return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} onSelectClinic={selectMembership} logout={logout} />
+  return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} initialNotice={loginNotice} onSelectClinic={selectMembership} logout={logout} />
 }
 
-function ClinicApp({ session, memberships, initialInviteCode, onSelectClinic, logout }: { session: Session; memberships: ClinicMembership[]; initialInviteCode: string; onSelectClinic: (clinicId: string) => void; logout: () => void | Promise<void> }) {
+function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onSelectClinic, logout }: { session: Session; memberships: ClinicMembership[]; initialInviteCode: string; initialNotice: string; onSelectClinic: (clinicId: string) => void; logout: () => void | Promise<void> }) {
   const clinicKey = session.clinicName.toLocaleLowerCase('es-CR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clinica'
   const clinicInitials = session.clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
   const userStorageKey = `${storageKey}-${clinicKey}-${session.uid}`
@@ -367,7 +413,8 @@ function ClinicApp({ session, memberships, initialInviteCode, onSelectClinic, lo
   const [modal, setModal] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(initialNotice)
+  const noticeIsWarning = Boolean(initialNotice && notice === initialNotice)
 
   useEffect(() => {
     if (session.isDemo) return
@@ -642,7 +689,7 @@ function ClinicApp({ session, memberships, initialInviteCode, onSelectClinic, lo
       </div>
     </main>
     {modal && <Modal kind={modal} data={data} close={() => setModal(null)} submit={addRecord} />}
-    {notice && <div className="toast"><span className="toast-check"><Icon name="check" size={15} /></span>{notice}</div>}
+    {notice && <div className={`toast ${noticeIsWarning ? 'toast-warning' : ''}`} role={noticeIsWarning ? 'alert' : 'status'}><span className="toast-check"><Icon name={noticeIsWarning ? 'alert' : 'check'} size={15} /></span>{notice}</div>}
   </div>
 }
 
