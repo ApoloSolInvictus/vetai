@@ -18,7 +18,7 @@ Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación
 - Primer mercado: Costa Rica. La configuración inicial usará español, colones y zona horaria America/Costa_Rica.
 - La interfaz inicial permite registrar clientes, pacientes, agenda, consultas, recetas, vacunas, existencias, ventas y cobros.
 - Firebase Authentication ofrece acceso por correo/contraseña y Google. Se solicita el nombre o código de clínica para identificar el espacio; la membresía todavía no se valida en servidor.
-- Los datos clínicos siguen en almacenamiento local por navegador y usuario. No es una base compartida ni se deben cargar datos reales todavía.
+- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos siguen en almacenamiento local por navegador y usuario. No es una base compartida ni se deben cargar datos reales todavía.
 - El chat veterinario para responsables y profesionales y los botones de resumen de reportes/cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
 - La emisión de comprobantes fiscales electrónicos se integrará con el esquema oficial vigente de Hacienda antes de presentar la aplicación como lista para facturar.
 - La licencia del repositorio es GPL-3.0. La estrategia de distribución del producto debe revisarse antes de publicar o comercializar versiones.

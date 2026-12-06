@@ -75,11 +75,47 @@ export const initialData: VetAIData = {
 
 export const storageKey = 'vetai-mvp-v1'
 
-export const loadData = (key = storageKey): VetAIData => {
+export const emptyData = (): VetAIData => ({
+  clients: [],
+  patients: [],
+  appointments: [],
+  notes: [],
+  prescriptions: [],
+  vaccines: [],
+  products: [],
+  movements: [],
+  invoices: [],
+})
+
+const seededIds = {
+  clients: new Set(initialData.clients.map((item) => item.id)),
+  patients: new Set(initialData.patients.map((item) => item.id)),
+  appointments: new Set(initialData.appointments.map((item) => item.id)),
+  notes: new Set(initialData.notes.map((item) => item.id)),
+  prescriptions: new Set(initialData.prescriptions.map((item) => item.id)),
+  vaccines: new Set(initialData.vaccines.map((item) => item.id)),
+  products: new Set(initialData.products.map((item) => item.id)),
+  movements: new Set(initialData.movements.map((item) => item.id)),
+  invoices: new Set(initialData.invoices.map((item) => item.id)),
+}
+
+export const removeDemoSamples = (data: VetAIData): VetAIData => ({
+  clients: data.clients.filter((item) => !seededIds.clients.has(item.id)),
+  patients: data.patients.filter((item) => !seededIds.patients.has(item.id)),
+  appointments: data.appointments.filter((item) => !seededIds.appointments.has(item.id) && !seededIds.clients.has(item.clientId) && !seededIds.patients.has(item.patientId)),
+  notes: data.notes.filter((item) => !seededIds.notes.has(item.id) && !seededIds.patients.has(item.patientId)),
+  prescriptions: data.prescriptions.filter((item) => !seededIds.prescriptions.has(item.id) && !seededIds.patients.has(item.patientId)),
+  vaccines: data.vaccines.filter((item) => !seededIds.vaccines.has(item.id) && !seededIds.patients.has(item.patientId)),
+  products: data.products.filter((item) => !seededIds.products.has(item.id)),
+  movements: data.movements.filter((item) => !seededIds.movements.has(item.id) && !seededIds.products.has(item.productId)),
+  invoices: data.invoices.filter((item) => !seededIds.invoices.has(item.id) && !seededIds.clients.has(item.clientId) && !seededIds.patients.has(item.patientId) && !(item.productId && seededIds.products.has(item.productId))),
+})
+
+export const loadData = (key = storageKey, fallback: VetAIData = initialData): VetAIData => {
   try {
     const saved = localStorage.getItem(key)
-    return saved ? { ...initialData, ...JSON.parse(saved) } : initialData
+    return saved ? { ...fallback, ...JSON.parse(saved) } : fallback
   } catch {
-    return initialData
+    return fallback
   }
 }
