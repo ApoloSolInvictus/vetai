@@ -4,12 +4,13 @@ Esta guía configura el acceso, Firestore para registros clínicos y el almacena
 
 ## 1. Firebase web app y acceso
 
-1. Entra a [Firebase Console](https://console.firebase.google.com/) y crea o abre el proyecto de Open Vet.
-2. En **Project settings → General**, agrega una aplicación web (`</>`) y copia su configuración.
-3. En **Authentication → Sign-in method**, activa **Email/Password** y **Google**.
-4. En **Authentication → Settings → Authorized domains**, agrega el dominio asignado por Vercel y el dominio propio si lo usas.
-5. En **Build → Firestore Database**, crea una base de datos en modo **Native**.
-6. Publica las reglas de [firestore.rules](../firestore.rules): puedes copiarlas en **Firestore → Rules** y pulsar **Publish**, o usar Firebase CLI con `firebase deploy --only firestore:rules`.
+1. Usa el proyecto Firebase existente `openvet-52bbb`; la web app registrada es `1:649573859804:web:e032724691bf0ff9a18f19`.
+2. Inicia Firebase CLI con `firebase login`, y verifica el proyecto y app con `firebase projects:list` y `firebase apps:list --project openvet-52bbb`.
+3. Obtén la configuración pública de la app con `firebase apps:sdkconfig WEB 1:649573859804:web:e032724691bf0ff9a18f19 --project openvet-52bbb`. Usa `apiKey` para completar `VITE_FIREBASE_API_KEY`; las otras tres variables están prellenadas en `.env.example`.
+4. En **Authentication → Sign-in method**, activa **Email/Password** y **Google**. También queda declarada la configuración `auth` de `firebase.json`; después de iniciar sesión en CLI puedes aplicarla con `firebase deploy --only auth --project openvet-52bbb`.
+5. En **Authentication → Settings → Authorized domains**, agrega `openvet.store`, `www.openvet.store` y `localhost`.
+6. Antes de publicar reglas, lista las bases con `firebase firestore:databases:list --project openvet-52bbb` y confirma el destino y la edición. El SDK de la app actual usa la base `(default)`; no crees otra si ya existe la base que Open Vet usa.
+7. Publica las reglas de [firestore.rules](../firestore.rules) con **Firestore → Rules → Publish** o ejecuta `firebase deploy --only firestore:rules --project openvet-52bbb`.
 
 Las reglas permiten a usuarios autenticados leer y escribir las colecciones operativas de una clínica únicamente si tienen una membresía activa. Las membresías, los índices de cuenta, invitaciones y credenciales privadas de Hacienda quedan denegados al navegador. Firebase Admin las gestiona desde las funciones del servidor y no pasa por las reglas del cliente.
 

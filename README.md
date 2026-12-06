@@ -23,6 +23,8 @@ La Tico Factura gratuita oficial es una herramienta dentro de TRIBU-CR; su guía
 
 ## Variables para Firebase en Vercel
 
+El repo está enlazado al proyecto Firebase existente `openvet-52bbb` y a su web app `1:649573859804:web:e032724691bf0ff9a18f19`. `.firebaserc` selecciona ese proyecto; `firebase.json` declara las reglas de Firestore y los proveedores Email/Password y Google. Para completar la API key pública, inicia Firebase CLI y ejecuta el comando indicado en [la guía de Firebase/Vercel](docs/FIREBASE_VERCEL_SETUP.md).
+
 En Vercel, abre **Project → Settings → Environment Variables** y crea estas variables. Copia el nombre y pega como valor el dato correspondiente de la configuración de la aplicación web en Firebase Console:
 
 ```dotenv
