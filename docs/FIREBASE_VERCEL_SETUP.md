@@ -47,7 +47,7 @@ El campo de clínica/código es una etiqueta que se conserva en el navegador y s
 
 ## 6. OpenAI en modo de prueba
 
-Los reportes y el cierre de caja son demostraciones locales y no hacen llamadas a OpenAI. Cuando se agregue integración real, la clave deberá guardarse en Vercel como `OPENAI_API_KEY` para funciones del servidor. No se debe usar un prefijo `VITE_` para esa clave porque la expondría al navegador.
+El chat veterinario, los reportes y el cierre de caja son demostraciones locales y no hacen llamadas a OpenAI. El chat permite probar los perfiles de responsable y médico veterinario con distintas especies, pero sus respuestas son guiones de ejemplo. Cuando se agregue integración real, la clave deberá guardarse en Vercel como `OPENAI_API_KEY` para funciones del servidor. No se debe usar un prefijo `VITE_` para esa clave porque la expondría al navegador.
 
 ## Referencias oficiales
 

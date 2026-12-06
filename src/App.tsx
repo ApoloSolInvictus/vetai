@@ -1,6 +1,7 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { dateOffset, initialData, loadData, storageKey } from './data'
+import AssistantChat from './AssistantChat'
 import Login from './Login'
 import { firebaseAuth, firebaseReady } from './firebase'
 import type { Appointment, Client, InventoryMovement, Invoice, MedicalNote, Patient, Prescription, Product, Section, Vaccine, VetAIData } from './types'
@@ -10,6 +11,7 @@ const navItems: { id: Section; label: string; icon: string; group: string }[] = 
   { id: 'agenda', label: 'Agenda', icon: 'calendar', group: 'CLÍNICA' },
   { id: 'pacientes', label: 'Clientes y pacientes', icon: 'paw', group: 'CLÍNICA' },
   { id: 'historial', label: 'Historia clínica', icon: 'clipboard', group: 'CLÍNICA' },
+  { id: 'asistente', label: 'Chat veterinario', icon: 'chat', group: 'CLÍNICA' },
   { id: 'vacunas', label: 'Vacunas y controles', icon: 'syringe', group: 'GESTIÓN' },
   { id: 'inventario', label: 'Inventario', icon: 'box', group: 'GESTIÓN' },
   { id: 'facturacion', label: 'Cobros', icon: 'receipt', group: 'GESTIÓN' },
@@ -22,6 +24,7 @@ const titles: Record<Section, { title: string; subtitle: string }> = {
   agenda: { title: 'Agenda', subtitle: 'Organiza las citas y el flujo de atención.' },
   pacientes: { title: 'Clientes y pacientes', subtitle: 'La información de cada responsable y sus animales.' },
   historial: { title: 'Historia clínica', subtitle: 'Consultas, tratamientos y antecedentes por paciente.' },
+  asistente: { title: 'Chat veterinario', subtitle: 'Orientación general para responsables y profesionales.' },
   vacunas: { title: 'Vacunas y controles', subtitle: 'Prevención a tiempo para cada especie.' },
   inventario: { title: 'Inventario', subtitle: 'Medicamentos, vacunas, insumos y productos.' },
   facturacion: { title: 'Cobros', subtitle: 'Cuentas de la clínica y pagos registrados.' },
@@ -60,6 +63,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
     paw: <><path d="M12 12c-3 0-6 3-6 6a3 3 0 0 0 3 3c1.2 0 1.8-.7 3-.7s1.8.7 3 .7a3 3 0 0 0 3-3c0-3-3-6-6-6Z" /><ellipse cx="5" cy="9" rx="2" ry="2.7" /><ellipse cx="10" cy="5" rx="2" ry="2.7" /><ellipse cx="16" cy="5" rx="2" ry="2.7" /><ellipse cx="20" cy="9" rx="2" ry="2.7" /></>,
     clipboard: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M8 10h8M8 14h8M8 18h5" /></>,
+    chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
     syringe: <><path d="m4 20 9-9M14 5l5 5M12 7l5 5M7 14l3 3M3 21l3-1-2-2-1 3ZM17 3l4 4" /><path d="m14 5 2-2 5 5-2 2" /></>,
     box: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 8 9 5 9-5M3 8v9l9 5 9-5V8M12 13v9" /></>,
     receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
@@ -411,7 +415,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
   }
 
   const searchMatches = (text: string) => text.toLocaleLowerCase('es-CR').includes(search.trim().toLocaleLowerCase('es-CR'))
-  const showHeaderAction = section !== 'reportes' && section !== 'configuracion'
+  const showHeaderAction = section !== 'reportes' && section !== 'configuracion' && section !== 'asistente'
   const primaryAction = section === 'agenda' ? 'appointment' : section === 'pacientes' ? 'patient' : section === 'historial' ? 'note' : section === 'vacunas' ? 'vaccine' : section === 'inventario' ? 'product' : section === 'facturacion' ? 'invoice' : 'patient'
   const primaryLabel = section === 'agenda' ? 'Nueva cita' : section === 'vacunas' ? 'Registrar vacuna' : section === 'inventario' ? 'Agregar producto' : section === 'facturacion' ? 'Nuevo cobro' : section === 'historial' ? 'Nueva consulta' : 'Nuevo paciente'
 
@@ -436,6 +440,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
         {section === 'agenda' && <Agenda data={data} search={search} setStatus={setAppointmentStatus} add={openModal} />}
         {section === 'pacientes' && <Patients data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'historial' && <Records data={data} searchMatches={searchMatches} add={openModal} />}
+        {section === 'asistente' && <AssistantChat />}
         {section === 'vacunas' && <Vaccines data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} />}

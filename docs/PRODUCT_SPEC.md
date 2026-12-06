@@ -19,7 +19,7 @@ Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación
 - La interfaz inicial permite registrar clientes, pacientes, agenda, consultas, recetas, vacunas, existencias, ventas y cobros.
 - Firebase Authentication ofrece acceso por correo/contraseña y Google. Se solicita el nombre o código de clínica para identificar el espacio; la membresía todavía no se valida en servidor.
 - Los datos clínicos siguen en almacenamiento local por navegador y usuario. No es una base compartida ni se deben cargar datos reales todavía.
-- Los botones de resumen de reportes y cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
+- El chat veterinario para responsables y profesionales y los botones de resumen de reportes/cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
 - La emisión de comprobantes fiscales electrónicos se integrará con el esquema oficial vigente de Hacienda antes de presentar la aplicación como lista para facturar.
 - La licencia del repositorio es GPL-3.0. La estrategia de distribución del producto debe revisarse antes de publicar o comercializar versiones.
 
@@ -72,6 +72,12 @@ Una cuenta puede tener más de una sede, y una persona, finca, organización o c
 - Recetas con medicamento o producto, concentración, dosis indicada por el profesional, vía, frecuencia, duración, instrucciones y responsable que la aprueba.
 - Plan de tratamiento, notas de alta y seguimiento.
 - Plantillas editables por la clínica; la aplicación no debe sustituir el juicio profesional ni prescribir automáticamente.
+
+### Asistente veterinario
+
+- Chat de orientación general con perfiles de responsable del animal y médico veterinario, con selección de especie.
+- Respuestas clínicas generadas por OpenAI requieren una integración de servidor pendiente. La versión demo utiliza guiones locales, no genera diagnósticos ni prescribe dosis.
+- El chat debe desaconsejar compartir datos personales, mostrar orientación de urgencia y mantener las decisiones clínicas bajo responsabilidad del profesional.
 
 ### Inventario, servicios y ventas
 

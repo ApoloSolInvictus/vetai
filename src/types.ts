@@ -3,6 +3,7 @@ export type Section =
   | 'agenda'
   | 'pacientes'
   | 'historial'
+  | 'asistente'
   | 'vacunas'
   | 'inventario'
   | 'facturacion'
