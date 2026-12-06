@@ -17,10 +17,12 @@ Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación
 - El modelo de paciente será multi-especie desde el inicio. Los primeros formularios y flujos clínicos se priorizarán con veterinarios piloto.
 - Primer mercado: Costa Rica. La configuración inicial usará español, colones y zona horaria America/Costa_Rica.
 - La interfaz inicial permite registrar clientes, pacientes, agenda, consultas, recetas, vacunas, existencias, ventas y cobros.
-- Firebase Authentication ofrece acceso por correo/contraseña y Google. Se solicita el nombre o código de clínica para identificar el espacio; la membresía todavía no se valida en servidor.
-- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos siguen en almacenamiento local por navegador y usuario. No es una base compartida ni se deben cargar datos reales todavía.
+- Firebase Authentication ofrece acceso por correo/contraseña y Google. Se solicita el nombre o código de clínica para identificarla; por ahora la membresía no se valida en servidor y cada UID conserva un espacio independiente.
+- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos autenticados se sincronizan en Firestore dentro de colecciones permitidas por reglas y aisladas por UID. No existen roles ni acceso compartido de varias cuentas a la misma clínica.
 - El chat veterinario para responsables y profesionales y los botones de resumen de reportes/cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
-- La emisión de comprobantes fiscales electrónicos se integrará con el esquema oficial vigente de Hacienda antes de presentar la aplicación como lista para facturar.
+- Las facturas del MVP son borradores internos. La configuración de Hacienda permite validar credenciales IDP y certificado `.p12` en el servidor y guardarlos cifrados; no crea, firma ni envía comprobantes fiscales.
+- El primer flujo de facturación registra borradores internos desde un catálogo de servicios y productos; guarda precio, IVA configurable, CAByS y honorarios incluidos sin afirmar emisión fiscal.
+- Se eligió `DojoCodingLabs/hacienda-cr` como SDK TypeScript para la conexión con Hacienda v4.4. Requiere credenciales IDP y certificado `.p12`/PIN; el token temporal se obtiene en servidor. Las credenciales configuradas se cifran con AES-256-GCM en Firestore y las reglas del cliente bloquean la colección privada.
 - La licencia del repositorio es GPL-3.0. La estrategia de distribución del producto debe revisarse antes de publicar o comercializar versiones.
 
 ## 3. Personas usuarias y objetivos
@@ -91,6 +93,9 @@ Una cuenta puede tener más de una sede, y una persona, finca, organización o c
 ### Facturación y administración
 
 - Cuenta detallada con servicios, productos, descuentos, impuestos, pagos y saldo.
+- Catálogo de servicios/productos y borradores internos con subtotal, IVA configurable, honorarios incluidos y total.
+- Validación y almacenamiento cifrado de credenciales de Hacienda en servidor; la conexión no activa la emisión fiscal.
+- La emisión oficial queda bloqueada hasta completar perfil del emisor/receptor, actividad económica, sucursal/terminal, consecutivos seguros, CAByS, unidad, tarifa, XML firmado, envío, consulta, rechazos y pruebas sandbox.
 - Numeración, moneda, impuestos, comprobantes y requisitos fiscales configurables según país.
 - Reportes básicos de citas, ventas, servicios, productos y saldos.
 - Integración con facturación electrónica local queda pendiente de definir para el país piloto.
@@ -147,13 +152,14 @@ Las entidades clínicas y financieras deberán conservar quién hizo el cambio y
 
 ## 10. Decisiones abiertas antes de cerrar el MVP
 
-1. Proveedor o mecanismo de facturación electrónica y credenciales para integrarlo.
+1. Confirmar el entorno de Hacienda y preparar credenciales de prueba y certificado criptográfico; evaluar la integración del SDK TypeScript candidato en el backend.
 2. Perfil de la primera clínica: general, hospital, equinos, producción u otra.
 3. Especies y formularios clínicos que se validarán con los primeros usuarios.
 4. Canales de recordatorio y requisitos de consentimiento.
 5. Modelo de distribución y licencia del producto.
 6. Necesidad de operar cuando no hay conexión y cómo sincronizar cambios.
-7. Base multiusuario y membresías de clínica (Firestore u otra base con reglas por organización).
+7. Membresías y roles para que varias cuentas puedan compartir una clínica; hoy Firestore aísla cada UID.
+8. Completar y validar la emisión electrónica en sandbox, incluyendo perfiles tributarios, códigos, secuencias y recuperación ante envíos con resultado incierto.
 
 ## 11. Siguiente paso
 

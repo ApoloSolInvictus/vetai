@@ -58,11 +58,15 @@ export const initialData: VetAIData = {
     { id: 'v5', patientId: 'p4', name: 'Poliomavirus aviar', date: dateOffset(-340), due: dateOffset(27), lot: 'PA-41991' },
   ],
   products: [
-    { id: 'i1', name: 'Vacuna antirrábica', category: 'Vacunas', sku: 'VAC-RAB-01', stock: 18, minimum: 8, price: 8500, expires: dateOffset(150) },
-    { id: 'i2', name: 'Triple felina', category: 'Vacunas', sku: 'VAC-FEL-03', stock: 6, minimum: 8, price: 12000, expires: dateOffset(85) },
-    { id: 'i3', name: 'Antiparasitario amplio espectro', category: 'Medicamentos', sku: 'MED-ANT-12', stock: 27, minimum: 10, price: 6400, expires: dateOffset(280) },
-    { id: 'i4', name: 'Alimento recuperación 1 kg', category: 'Alimentos', sku: 'ALI-REC-01', stock: 4, minimum: 6, price: 9200, expires: dateOffset(220) },
-    { id: 'i5', name: 'Jeringa 3 ml', category: 'Insumos', sku: 'INS-JER-03', stock: 65, minimum: 20, price: 250, expires: '' },
+    { id: 'i1', name: 'Vacuna antirrábica', category: 'Vacunas', sku: 'VAC-RAB-01', stock: 18, minimum: 8, price: 8500, ivaRate: 0, cabysCode: '', expires: dateOffset(150) },
+    { id: 'i2', name: 'Triple felina', category: 'Vacunas', sku: 'VAC-FEL-03', stock: 6, minimum: 8, price: 12000, ivaRate: 0, cabysCode: '', expires: dateOffset(85) },
+    { id: 'i3', name: 'Antiparasitario amplio espectro', category: 'Medicamentos', sku: 'MED-ANT-12', stock: 27, minimum: 10, price: 6400, ivaRate: 0, cabysCode: '', expires: dateOffset(280) },
+    { id: 'i4', name: 'Alimento recuperación 1 kg', category: 'Alimentos', sku: 'ALI-REC-01', stock: 4, minimum: 6, price: 9200, ivaRate: 0, cabysCode: '', expires: dateOffset(220) },
+    { id: 'i5', name: 'Jeringa 3 ml', category: 'Insumos', sku: 'INS-JER-03', stock: 65, minimum: 20, price: 250, ivaRate: 0, cabysCode: '', expires: '' },
+  ],
+  services: [
+    { id: 's1', name: 'Consulta general', category: 'Consulta', description: 'Valoración veterinaria general', price: 18500, ivaRate: 0, cabysCode: '', professionalFee: 0, active: true },
+    { id: 's2', name: 'Control y seguimiento', category: 'Control', description: 'Revisión de seguimiento', price: 12000, ivaRate: 0, cabysCode: '', professionalFee: 0, active: true },
   ],
   movements: [],
   invoices: [
@@ -83,6 +87,7 @@ export const emptyData = (): VetAIData => ({
   prescriptions: [],
   vaccines: [],
   products: [],
+  services: [],
   movements: [],
   invoices: [],
 })
@@ -95,6 +100,7 @@ const seededIds = {
   prescriptions: new Set(initialData.prescriptions.map((item) => item.id)),
   vaccines: new Set(initialData.vaccines.map((item) => item.id)),
   products: new Set(initialData.products.map((item) => item.id)),
+  services: new Set(initialData.services.map((item) => item.id)),
   movements: new Set(initialData.movements.map((item) => item.id)),
   invoices: new Set(initialData.invoices.map((item) => item.id)),
 }
@@ -107,6 +113,7 @@ export const removeDemoSamples = (data: VetAIData): VetAIData => ({
   prescriptions: data.prescriptions.filter((item) => !seededIds.prescriptions.has(item.id) && !seededIds.patients.has(item.patientId)),
   vaccines: data.vaccines.filter((item) => !seededIds.vaccines.has(item.id) && !seededIds.patients.has(item.patientId)),
   products: data.products.filter((item) => !seededIds.products.has(item.id)),
+  services: data.services.filter((item) => !seededIds.services.has(item.id)),
   movements: data.movements.filter((item) => !seededIds.movements.has(item.id) && !seededIds.products.has(item.productId)),
   invoices: data.invoices.filter((item) => !seededIds.invoices.has(item.id) && !seededIds.clients.has(item.clientId) && !seededIds.patients.has(item.patientId) && !(item.productId && seededIds.products.has(item.productId))),
 })
@@ -114,7 +121,9 @@ export const removeDemoSamples = (data: VetAIData): VetAIData => ({
 export const loadData = (key = storageKey, fallback: VetAIData = initialData): VetAIData => {
   try {
     const saved = localStorage.getItem(key)
-    return saved ? { ...fallback, ...JSON.parse(saved) } : fallback
+    if (!saved) return fallback
+    const parsed = JSON.parse(saved) as Partial<VetAIData>
+    return { ...fallback, ...parsed, services: parsed.services ?? fallback.services, products: (parsed.products ?? fallback.products).map((product) => Object.assign({ ivaRate: 0, cabysCode: '' }, product)) }
   } catch {
     return fallback
   }

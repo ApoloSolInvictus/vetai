@@ -1,26 +1,21 @@
-# Configurar Firebase y publicar en Vercel
+# Configurar Firebase, Vercel y TRIBU-CR
 
-Esta guía activa el acceso por correo/contraseña y Google. El nombre o código de clínica se solicita en el acceso y separa los datos locales de demostración. En esta versión, Firebase autentica usuarios, pero los historiales veterinarios todavía no se guardan en una base de datos compartida.
+Esta guía configura el acceso, Firestore para registros clínicos y el almacenamiento cifrado de credenciales de Hacienda. La conexión de credenciales solo verifica el acceso y certificado: **Open Vet todavía no emite ni envía comprobantes fiscales**.
 
-## 1. Crear la aplicación web de Firebase
+## 1. Firebase web app y acceso
 
-1. Entra a [Firebase Console](https://console.firebase.google.com/) y crea un proyecto para Open Vet.
-2. En la vista general del proyecto, agrega una aplicación web (`</>`).
-3. Copia la configuración web que presenta Firebase. No uses una clave de cuenta de servicio en el navegador.
+1. Entra a [Firebase Console](https://console.firebase.google.com/) y crea o abre el proyecto de Open Vet.
+2. En **Project settings → General**, agrega una aplicación web (`</>`) y copia su configuración.
+3. En **Authentication → Sign-in method**, activa **Email/Password** y **Google**.
+4. En **Authentication → Settings → Authorized domains**, agrega el dominio asignado por Vercel y el dominio propio si lo usas.
+5. En **Build → Firestore Database**, crea una base de datos en modo **Native**.
+6. Publica las reglas de [firestore.rules](../firestore.rules): puedes copiarlas en **Firestore → Rules** y pulsar **Publish**, o usar Firebase CLI con `firebase deploy --only firestore:rules`.
 
-## 2. Activar los proveedores de acceso
+Las reglas permiten al usuario autenticado leer y escribir solo las colecciones operativas dentro de su propio UID. La ruta privada usada para secretos de Hacienda no está en la lista permitida y queda denegada desde el navegador. Las credenciales de servidor usan Firebase Admin, que no pasa por las reglas del cliente.
 
-1. En Firebase, abre **Authentication → Sign-in method**.
-2. Activa **Email/Password** y guarda.
-3. Activa **Google**, elige un correo de soporte y guarda.
-4. En **Authentication → Settings → Authorized domains**, agrega `localhost` para desarrollo y el dominio de Vercel cuando se publique. Firebase indica que en proyectos nuevos `localhost` puede no venir autorizado por defecto.
+## 2. Variables públicas del cliente Firebase
 
-La pantalla ofrece iniciar sesión y crear una cuenta con correo/contraseña, entrar con Google, restablecer contraseña y probar el modo demo.
-
-## 3. Ejecutar localmente
-
-1. Copia `.env.example` a `.env.local` en la raíz del repo.
-2. Completa estas cuatro variables con los valores de la configuración web de Firebase:
+Copia `.env.example` a `.env.local` para desarrollo. En Vercel, abre **Project → Settings → Environment Variables** y añade estas variables con los valores de la aplicación web en Firebase Console:
 
 ```dotenv
 VITE_FIREBASE_API_KEY=
@@ -29,40 +24,62 @@ VITE_FIREBASE_PROJECT_ID=
 VITE_FIREBASE_APP_ID=
 ```
 
-3. Ejecuta `npm install` y `npm run dev`.
+Selecciona **Production**, **Preview** y **Development** según los entornos que vayas a usar. Las variables `VITE_` son públicas dentro del JavaScript del navegador; nunca pongas aquí claves privadas.
 
-Las variables con prefijo `VITE_` se incorporan al JavaScript del navegador. La configuración web de Firebase está diseñada para estar en el cliente; no pongas aquí claves privadas, cuentas de servicio ni `OPENAI_API_KEY`.
+## 3. Firebase Admin para las funciones del servidor
 
-## 4. Importar desde GitHub a Vercel
+Las rutas de Vercel verifican el token de Firebase Authentication y escriben datos cifrados con el Admin SDK.
 
-1. En Vercel, selecciona **Add New → Project** e importa `ApoloSolInvictus/vetai` desde GitHub.
-2. Usa el preset Vite, comando de instalación `npm install`, comando de build `npm run build` y directorio de salida `dist`.
-3. Antes de desplegar, en **Project → Settings → Environment Variables**, crea las mismas cuatro variables `VITE_FIREBASE_*` con los valores de Firebase. Selecciona Production y Preview (y Development si usarás `vercel dev`).
-4. Despliega el proyecto. Copia el dominio asignado por Vercel y agrégalo en Firebase, en **Authentication → Settings → Authorized domains**. Si luego agregas un dominio propio, también se autoriza ahí.
-5. Si cambias una variable en Vercel, vuelve a desplegar para que el nuevo build la incorpore.
-
-## 5. Qué significa “clínica” en el MVP
-
-El campo de clínica/código es una etiqueta que se conserva en el navegador y se utiliza para separar los datos demo por clínica y usuario. Todavía no confirma que una cuenta pertenezca a esa clínica ni configura permisos multiusuario. Para datos clínicos compartidos, el siguiente paso es conectar Firestore con membresías y reglas de seguridad por organización; hasta entonces, usa solo datos de ejemplo.
-
-## 6. OpenAI en modo de prueba
-
-El chat veterinario, los reportes y el cierre de caja son demostraciones locales y no hacen llamadas a OpenAI. El chat permite probar los perfiles de responsable y médico veterinario con distintas especies, pero sus respuestas son guiones de ejemplo.
-
-La configuración prevista para una futura integración de servidor es:
+1. En Google Cloud Console, crea una cuenta de servicio para el mismo proyecto Firebase y asígnale el rol mínimo necesario para Firestore, por ejemplo **Cloud Datastore User**. Usa una cuenta dedicada a Open Vet.
+2. Crea una clave JSON para esa cuenta. No la subas al repo, no la pegues en el chat y no la guardes en una variable `VITE_`.
+3. Añade estas variables privadas en Vercel:
 
 ```dotenv
-OPENAI_API_KEY=
-OPENAI_MODEL=gpt-6.2-astra
+FIREBASE_ADMIN_PROJECT_ID=
+FIREBASE_ADMIN_CLIENT_EMAIL=
+FIREBASE_ADMIN_PRIVATE_KEY=
+CREDENTIAL_ENCRYPTION_KEY=
 ```
 
-El ID `gpt-6.2-astra` corresponde a [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra). Crea una API key de proyecto desde [OpenAI Platform](https://platform.openai.com/api-keys) y guarda `OPENAI_API_KEY` como secreto en Vercel, sin prefijo `VITE_`, nunca en GitHub ni en el navegador. Estas variables no hacen nada mientras no se implemente una función de servidor que las consuma; el chat sigue en modo demo. Revisa los [precios oficiales de la API](https://developers.openai.com/api/docs/pricing) antes de activarla.
+Completa `PROJECT_ID`, `client_email` y `private_key` con esos campos del JSON de cuenta de servicio. Para `FIREBASE_ADMIN_PRIVATE_KEY`, pega la clave completa incluyendo `-----BEGIN PRIVATE KEY-----` y `-----END PRIVATE KEY-----`; Vercel admite saltos de línea. La aplicación también normaliza los saltos `\\n` escapados.
 
-## Referencias oficiales
+Genera `CREDENTIAL_ENCRYPTION_KEY` localmente como una clave hexadecimal aleatoria de 32 bytes:
 
-- [Añadir Firebase a un proyecto JavaScript](https://firebase.google.com/docs/web/setup)
-- [Autenticación web con Firebase](https://firebase.google.com/docs/auth/web/start)
-- [Acceso con Google para JavaScript](https://firebase.google.com/docs/auth/web/google-signin)
-- [Autorización de dominios y resolución de errores de Firebase Auth](https://firebase.google.com/docs/auth/faq-and-troubleshooting)
-- [Vite en Vercel](https://vercel.com/docs/frameworks/frontend/vite)
-- [Variables de entorno en Vercel](https://vercel.com/docs/environment-variables)
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Pega el resultado como valor secreto de Vercel. Guárdalo también en un gestor seguro: si se pierde o cambia, los datos cifrados con la clave anterior no podrán descifrarse. No compartas ni publiques ninguna de estas cuatro variables.
+
+## 4. Configurar Vercel
+
+1. Importa `ApoloSolInvictus/vetai` desde GitHub.
+2. Usa **Vite**, `npm install`, `npm run build` y `dist` como directorio de salida. El proyecto fija Node.js `22.x` por los requisitos del SDK de Hacienda.
+3. Carga las cuatro variables públicas de Firebase y las cuatro variables privadas del servidor de las secciones anteriores.
+4. Selecciona los entornos correspondientes y despliega o haz **Redeploy** después de cambiar variables.
+
+La carpeta `api/` contiene funciones Node de Vercel; la ruta de Configuración de Open Vet las usa para validar y guardar la conexión tributaria. `npm run dev` inicia solo Vite; para probar funciones Vercel en local se requiere Vercel CLI y `vercel dev` con sus variables privadas configuradas localmente.
+
+## 5. Datos y separación por cuenta
+
+Al iniciar sesión, los registros se cargan y sincronizan en Firestore bajo `clinics/{Firebase UID}/{colección}/{registro}`. Las cuentas nuevas empiezan vacías. Si una cuenta tenía registros manuales locales y Firestore está vacío, la app migra esos registros una vez al iniciar sesión y luego retira la copia local. Los registros de ejemplo se filtran y permanecen solo en el modo demo.
+
+El campo de clínica sigue siendo una etiqueta: hoy cada UID tiene su propio espacio. Invitar a varias personas al mismo espacio requiere membresías y roles, que aún no están implementados.
+
+## 6. Guardar las credenciales de Hacienda
+
+Después de iniciar sesión en la aplicación publicada, ve a **Configuración → Hacienda / TRIBU-CR**. Selecciona **Pruebas (sandbox)** y completa el tipo/número de identificación, usuario y contraseña IDP de Hacienda, el archivo criptográfico `.p12` y su PIN. El formulario manda los valores por HTTPS a una función autenticada; el servidor valida el acceso con Hacienda y abre el certificado antes de cifrarlos con AES-256-GCM y guardarlos en un documento privado de Firestore. La pantalla muestra solo identificación y usuario enmascarados, y permite borrar el registro.
+
+El token temporal no se solicita para pegar en la pantalla: el SDK lo obtiene desde el servidor usando las credenciales IDP. No compartas aquí usuario, contraseña, PIN, certificado, clave privada ni token. Primero prueba con credenciales y certificado de sandbox.
+
+La conexión validada **no emite facturas**. Para emitirlas falta configurar y verificar el perfil del emisor, actividades económicas, sucursal/terminal, consecutivos con control de reintentos, identificación/dirección del receptor, unidades y códigos CAByS/tarifa correctos, además de implementar XML, firma, envío, consulta de estado, almacenamiento y manejo de rechazos. Hasta cerrar esos requisitos, las facturas siguen siendo borradores internos.
+
+## Referencias
+
+- [Firebase web setup](https://firebase.google.com/docs/web/setup)
+- [Firebase Authentication web](https://firebase.google.com/docs/auth/web/start)
+- [Firebase Admin SDK](https://firebase.google.com/docs/admin/setup)
+- [Firestore Security Rules](https://firebase.google.com/docs/firestore/security/get-started)
+- [Vercel: variables de entorno](https://vercel.com/docs/environment-variables)
+- [Vercel: runtime Node.js](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
+- [SDK Hacienda TypeScript](https://github.com/DojoCodingLabs/hacienda-cr)

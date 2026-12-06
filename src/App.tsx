@@ -1,10 +1,11 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { dateOffset, emptyData, initialData, loadData, removeDemoSamples, storageKey } from './data'
+import { hasClinicRecords, readClinicData, syncClinicData } from './firestoreData'
 import AssistantChat from './AssistantChat'
 import Login from './Login'
 import { firebaseAuth, firebaseReady } from './firebase'
-import type { Appointment, Client, InventoryMovement, Invoice, MedicalNote, Patient, Prescription, Product, Section, Vaccine, VetAIData } from './types'
+import type { Appointment, Client, InventoryMovement, Invoice, InvoiceLine, MedicalNote, Patient, Prescription, Product, Section, Service, Vaccine, VetAIData } from './types'
 
 const navItems: { id: Section; label: string; icon: string; group: string }[] = [
   { id: 'dashboard', label: 'Inicio', icon: 'home', group: 'CLÍNICA' },
@@ -14,7 +15,7 @@ const navItems: { id: Section; label: string; icon: string; group: string }[] = 
   { id: 'asistente', label: 'Chat veterinario', icon: 'chat', group: 'CLÍNICA' },
   { id: 'vacunas', label: 'Vacunas y controles', icon: 'syringe', group: 'GESTIÓN' },
   { id: 'inventario', label: 'Inventario', icon: 'box', group: 'GESTIÓN' },
-  { id: 'facturacion', label: 'Cobros', icon: 'receipt', group: 'GESTIÓN' },
+  { id: 'facturacion', label: 'Facturación', icon: 'receipt', group: 'GESTIÓN' },
   { id: 'reportes', label: 'Reportes', icon: 'chart', group: 'ADMINISTRACIÓN' },
   { id: 'configuracion', label: 'Configuración', icon: 'settings', group: 'ADMINISTRACIÓN' },
 ]
@@ -27,7 +28,7 @@ const titles: Record<Section, { title: string; subtitle: string }> = {
   asistente: { title: 'Chat veterinario', subtitle: 'Orientación general para responsables y profesionales.' },
   vacunas: { title: 'Vacunas y controles', subtitle: 'Prevención a tiempo para cada especie.' },
   inventario: { title: 'Inventario', subtitle: 'Medicamentos, vacunas, insumos y productos.' },
-  facturacion: { title: 'Cobros', subtitle: 'Cuentas de la clínica y pagos registrados.' },
+  facturacion: { title: 'Facturación', subtitle: 'Servicios, impuestos, honorarios y cuentas de la clínica.' },
   reportes: { title: 'Reportes', subtitle: 'Una mirada rápida a la actividad de la clínica.' },
   configuracion: { title: 'Configuración', subtitle: 'Preferencias de la clínica y gestión de los datos.' },
 }
@@ -40,6 +41,10 @@ const speciesEmoji: Record<string, string> = {
 const currency = (amount: number) => new Intl.NumberFormat('es-CR', {
   style: 'currency', currency: 'CRC', maximumFractionDigits: 0,
 }).format(amount)
+const currencyExact = (amount: number) => new Intl.NumberFormat('es-CR', {
+  style: 'currency', currency: 'CRC', minimumFractionDigits: 2, maximumFractionDigits: 2,
+}).format(amount)
+const roundMoney = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100
 
 const dateLabel = (date: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) => {
   if (!date) return '—'
@@ -91,10 +96,10 @@ function Avatar({ name, species, small = false }: { name: string; species?: stri
   return <span className={`avatar ${small ? 'avatar-small' : ''}`} aria-hidden="true">{species ? speciesEmoji[species] ?? '🐾' : name.split(' ').map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</span>
 }
 
-function Button({ children, variant = 'primary', onClick, icon, type = 'button', className = '' }: {
-  children: ReactNode; variant?: 'primary' | 'secondary' | 'ghost' | 'outline'; onClick?: () => void; icon?: string; type?: 'button' | 'submit'; className?: string
+function Button({ children, variant = 'primary', onClick, icon, type = 'button', className = '', disabled = false }: {
+  children: ReactNode; variant?: 'primary' | 'secondary' | 'ghost' | 'outline'; onClick?: () => void; icon?: string; type?: 'button' | 'submit'; className?: string; disabled?: boolean
 }) {
-  return <button type={type} className={`button button-${variant} ${className}`} onClick={onClick}>{icon && <Icon name={icon} size={16} />}{children}</button>
+  return <button type={type} className={`button button-${variant} ${className}`} onClick={onClick} disabled={disabled}>{icon && <Icon name={icon} size={16} />}{children}</button>
 }
 
 function Status({ children }: { children: string }) {
@@ -117,12 +122,23 @@ function SelectField({ label, name, options, defaultValue, required = false, wid
 }
 
 function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; close: () => void; submit: (event: FormEvent<HTMLFormElement>) => void }) {
+  const [invoiceItems, setInvoiceItems] = useState([{ key: '', quantity: 1 }])
   const labels: Record<string, string> = {
     client: 'Nuevo cliente', patient: 'Registrar paciente', appointment: 'Agendar cita', note: 'Nueva consulta', prescription: 'Nueva receta',
-    vaccine: 'Registrar vacuna o control', product: 'Agregar al inventario', invoice: 'Crear cuenta', stock: 'Ajustar existencias',
+    vaccine: 'Registrar vacuna o control', product: 'Agregar al inventario', service: 'Agregar servicio al catálogo', invoice: 'Crear factura interna', stock: 'Ajustar existencias',
   }
   const patients = data.patients.map((patient) => ({ value: patient.id, label: `${patient.name} · ${patient.species}` }))
   const clients = data.clients.map((client) => ({ value: client.id, label: client.name }))
+  const catalogItems = [
+    ...data.services.filter((service) => service.active).map((service) => ({ key: `service:${service.id}`, name: service.name, price: service.price, ivaRate: service.ivaRate, fee: service.professionalFee, cabysCode: service.cabysCode, itemType: 'service' as const })),
+    ...data.products.map((product) => ({ key: `product:${product.id}`, name: product.name, price: product.price, ivaRate: product.ivaRate ?? 0, fee: 0, cabysCode: product.cabysCode ?? '', itemType: 'product' as const })),
+  ]
+  const invoiceEstimate = invoiceItems.reduce((total, line) => {
+    const item = catalogItems.find((catalogItem) => catalogItem.key === line.key)
+    if (!item) return total
+    const subtotal = item.price * line.quantity
+    return { subtotal: total.subtotal + subtotal, tax: total.tax + roundMoney(subtotal * item.ivaRate / 100), fees: total.fees + item.fee * line.quantity }
+  }, { subtotal: 0, tax: 0, fees: 0 })
   const today = todayCR()
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}>
     <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -187,8 +203,20 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
             <Field label="Código" name="sku" placeholder="SKU" />
             <Field label="Existencias" name="stock" type="number" min="0" required defaultValue="0" />
             <Field label="Mínimo de alerta" name="minimum" type="number" min="0" defaultValue="5" />
-            <Field label="Precio (₡)" name="price" type="number" min="0" required defaultValue="0" />
+            <Field label="Precio base antes de IVA (₡)" name="price" type="number" min="0" required defaultValue="0" />
+            <Field label="IVA configurado (%)" name="ivaRate" type="number" min="0" step="0.01" required />
+            <Field label="Código CAByS" name="cabysCode" placeholder="Código del servicio/producto" />
             <Field label="Vencimiento" name="expires" type="date" />
+          </>}
+          {kind === 'service' && <>
+            <Field label="Nombre del servicio" name="name" required placeholder="Ej. Consulta general" wide />
+            <Field label="Categoría" name="category" placeholder="Consulta, cirugía, control..." />
+            <Field label="Precio antes de IVA (₡)" name="price" type="number" min="0" required defaultValue="0" />
+            <Field label="IVA configurado (%)" name="ivaRate" type="number" min="0" step="0.01" required />
+            <Field label="Honorario incluido en el precio (₡)" name="professionalFee" type="number" min="0" required defaultValue="0" />
+            <Field label="Código CAByS" name="cabysCode" placeholder="Código oficial del servicio" />
+            <Field label="Descripción" name="description" placeholder="Detalle que aparecerá en la cuenta" wide />
+            <p className="billing-form-note field-wide">El honorario se registra como distribución interna incluida en el precio; no se suma por segunda vez. Verifica IVA y CAByS con tu contador antes de emitir.</p>
           </>}
           {kind === 'stock' && <>
             <SelectField label="Producto" name="productId" required options={data.products.map((product) => ({ value: product.id, label: `${product.name} · ${product.stock} disponibles` }))} wide />
@@ -198,10 +226,17 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
           </>}
           {kind === 'invoice' && <>
             <SelectField label="Paciente" name="patientId" required options={patients} wide />
-            <SelectField label="Producto vendido (opcional)" name="productId" options={[{ value: '', label: 'Sin producto de inventario' }, ...data.products.map((product) => ({ value: product.id, label: `${product.name} · ${currency(product.price)}` }))]} wide />
-            <Field label="Cantidad" name="quantity" type="number" min="1" defaultValue="1" />
-            <Field label="Descripción" name="description" required placeholder="Servicio o producto" wide />
-            <Field label="Monto (₡)" name="amount" type="number" min="0" required placeholder="0" />
+            <div className="form-field field-wide invoice-lines-field"><span>Servicios y productos</span>{invoiceItems.map((line, index) => <div className="invoice-line-inputs" key={index}>
+              <select name={`itemKey_${index}`} required aria-label={`Servicio o producto ${index + 1}`} value={line.key} onChange={(event) => setInvoiceItems((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, key: event.target.value } : item))}>
+                <option value="">Selecciona del catálogo…</option>
+                {catalogItems.map((item) => <option key={item.key} value={item.key}>{item.name} · {currency(item.price)} + IVA {item.ivaRate}%</option>)}
+              </select>
+              <input name={`itemQuantity_${index}`} type="number" min="1" step="1" value={line.quantity || ''} aria-label={`Cantidad ${index + 1}`} onChange={(event) => setInvoiceItems((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: Number(event.target.value) || 0 } : item))} />
+              {invoiceItems.length > 1 && <button type="button" className="invoice-line-remove" aria-label="Quitar línea" onClick={() => setInvoiceItems((items) => items.filter((_, itemIndex) => itemIndex !== index))}>×</button>}
+            </div>)}
+              <Button variant="outline" icon="plus" onClick={() => setInvoiceItems((items) => [...items, { key: '', quantity: 1 }])}>Agregar línea</Button>
+            </div>
+            <div className="invoice-estimate field-wide"><span>Subtotal <strong>{currencyExact(invoiceEstimate.subtotal)}</strong></span><span>IVA configurado <strong>{currencyExact(invoiceEstimate.tax)}</strong></span><span>Total <strong>{currencyExact(invoiceEstimate.subtotal + invoiceEstimate.tax)}</strong></span><small>Honorarios incluidos (informativo): {currency(invoiceEstimate.fees)}. Borrador interno; aún no se envía a Hacienda.</small></div>
             <SelectField label="Estado de pago" name="status" options={[{ value: 'Pagada', label: 'Pagada' }, { value: 'Pendiente', label: 'Pendiente' }]} />
           </>}
         </div>
@@ -260,6 +295,12 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
     const savedData = loadData(userStorageKey, session.isDemo ? initialData : emptyData())
     return session.isDemo ? savedData : removeDemoSamples(savedData)
   })
+  const [cloudLoaded, setCloudLoaded] = useState(session.isDemo)
+  const [cloudLoadError, setCloudLoadError] = useState('')
+  const [cloudStatus, setCloudStatus] = useState<'ready' | 'saving' | 'error'>('ready')
+  const [cloudRetry, setCloudRetry] = useState(0)
+  const lastSyncedData = useRef<VetAIData>(emptyData())
+  const cloudSaveQueue = useRef<Promise<void>>(Promise.resolve())
   const [section, setSection] = useState<Section>('dashboard')
   const [modal, setModal] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -267,8 +308,51 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
+    if (session.isDemo) return
+    let cancelled = false
+    setCloudLoaded(false)
+    setCloudLoadError('')
+    const localData = removeDemoSamples(loadData(userStorageKey, emptyData()))
+    readClinicData(session.uid).then(async (cloudData) => {
+      const hasCloudData = hasClinicRecords(cloudData)
+      const loadedData = hasCloudData ? cloudData : localData
+      if (!hasCloudData && hasClinicRecords(localData)) await syncClinicData(session.uid, emptyData(), localData)
+      if (cancelled) return
+      lastSyncedData.current = loadedData
+      setData(loadedData)
+      try { localStorage.removeItem(userStorageKey) } catch { /* The cloud copy is authoritative after migration. */ }
+      setCloudStatus('ready')
+      setCloudLoaded(true)
+    }).catch(() => {
+      if (cancelled) return
+      setCloudLoadError('No se pudo abrir la base de datos de la clínica. Revisa que Firestore esté creado y que las reglas de seguridad estén publicadas.')
+    })
+    return () => { cancelled = true }
+  }, [session.uid, session.isDemo, userStorageKey, cloudRetry])
+
+  useEffect(() => {
+    if (!session.isDemo) return
     try { localStorage.setItem(userStorageKey, JSON.stringify(data)) } catch { setNotice('No se pudieron guardar los cambios en este navegador.') }
-  }, [data, userStorageKey])
+  }, [data, session.isDemo, userStorageKey])
+
+  useEffect(() => {
+    if (session.isDemo || !cloudLoaded) return
+    const snapshot = data
+    const timer = window.setTimeout(() => {
+      setCloudStatus('saving')
+      const queuedSave = cloudSaveQueue.current.catch(() => undefined).then(async () => {
+        await syncClinicData(session.uid, lastSyncedData.current, snapshot)
+        lastSyncedData.current = snapshot
+        setCloudLoadError('')
+        setCloudStatus('ready')
+      }).catch(() => {
+        setCloudLoadError('No se pudieron sincronizar los cambios. Comprueba tu conexión y vuelve a intentar guardar.')
+        setCloudStatus('error')
+      })
+      cloudSaveQueue.current = queuedSave
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [data, session.uid, session.isDemo, cloudLoaded])
 
   useEffect(() => {
     if (!notice) return
@@ -335,11 +419,25 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
       next = { ...data, vaccines: [vaccine, ...data.vaccines] }
     }
     if (modal === 'product') {
+      const ivaRate = Number(values.ivaRate)
+      if (ivaRate < 0 || ivaRate > 100) { setNotice('El IVA debe estar entre 0% y 100%.'); return }
       const product: Product = {
         id: newId('i'), name: values.name, category: values.category, sku: values.sku, stock: Number(values.stock) || 0,
-        minimum: Number(values.minimum) || 0, price: Number(values.price) || 0, expires: values.expires,
+        minimum: Number(values.minimum) || 0, price: Number(values.price) || 0, ivaRate, cabysCode: values.cabysCode, expires: values.expires,
       }
       next = { ...data, products: [product, ...data.products] }
+    }
+    if (modal === 'service') {
+      const ivaRate = Number(values.ivaRate)
+      const price = Number(values.price) || 0
+      const professionalFee = Number(values.professionalFee) || 0
+      if (ivaRate < 0 || ivaRate > 100) { setNotice('El IVA debe estar entre 0% y 100%.'); return }
+      if (professionalFee > price) { setNotice('El honorario incluido no puede superar el precio del servicio.'); return }
+      const service: Service = {
+        id: newId('s'), name: values.name, category: values.category, description: values.description, price,
+        ivaRate, cabysCode: values.cabysCode, professionalFee, active: true,
+      }
+      next = { ...data, services: [service, ...data.services] }
     }
     if (modal === 'stock') {
       const quantity = Math.max(1, Number(values.quantity) || 1)
@@ -364,25 +462,45 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
     if (modal === 'invoice') {
       const patient = getPatient(data.patients, values.patientId)
       if (!patient) return
-      const product = data.products.find((item) => item.id === values.productId)
-      const quantity = Math.max(1, Number(values.quantity) || 1)
+      const lines: InvoiceLine[] = []
+      let index = 0
+      while (values[`itemKey_${index}`] !== undefined) {
+        const [itemType, itemId] = values[`itemKey_${index}`].split(':')
+        const quantity = Math.max(1, Number(values[`itemQuantity_${index}`]) || 1)
+        const service = itemType === 'service' ? data.services.find((item) => item.id === itemId && item.active) : undefined
+        const product = itemType === 'product' ? data.products.find((item) => item.id === itemId) : undefined
+        const item = service ?? product
+        if (!item) { setNotice('Selecciona cada servicio o producto desde el catálogo.'); return }
+        if (product && product.stock < quantity) { setNotice(`Existencias insuficientes para ${product.name}.`); return }
+        const unitPrice = item.price
+        const ivaRate = item.ivaRate ?? 0
+        const subtotal = unitPrice * quantity
+        lines.push({
+          itemType: service ? 'service' : 'product', itemId, description: service?.description || item.name,
+          cabysCode: item.cabysCode ?? '', quantity, unitPrice, ivaRate, subtotal,
+          taxAmount: roundMoney(subtotal * ivaRate / 100), professionalFee: service ? service.professionalFee * quantity : 0,
+        })
+        index += 1
+      }
+      if (!lines.length) { setNotice('Agrega al menos un servicio o producto.'); return }
+      const subtotal = lines.reduce((sum, line) => sum + line.subtotal, 0)
+      const taxTotal = roundMoney(lines.reduce((sum, line) => sum + line.taxAmount, 0))
+      const professionalFeeTotal = lines.reduce((sum, line) => sum + line.professionalFee, 0)
+      const invoiceNumber = `VT-${String(128 + data.invoices.length).padStart(6, '0')}`
       const invoice: Invoice = {
-        id: newId('f'), number: `VT-${String(128 + data.invoices.length).padStart(6, '0')}`, clientId: patient.clientId,
-        patientId: patient.id, date: today, description: values.description, amount: Number(values.amount) || 0,
-        status: values.status as Invoice['status'],
-        productId: product?.id, quantity: product ? quantity : undefined,
+        id: newId('f'), number: invoiceNumber, clientId: patient.clientId, patientId: patient.id, date: today,
+        description: lines.map((line) => line.description).join(', '), amount: roundMoney(subtotal + taxTotal),
+        status: values.status as Invoice['status'], fiscalStatus: 'Borrador interno', lines, subtotal, taxTotal, professionalFeeTotal,
       }
-      if (product && product.stock < quantity) {
-        setNotice('No hay existencias suficientes para completar este cobro.')
-        return
-      }
+      const soldProducts = lines.filter((line) => line.itemType === 'product')
       next = {
         ...data,
         invoices: [invoice, ...data.invoices],
-        movements: product ? [{ id: newId('m'), productId: product.id, date: today, kind: 'Venta', quantity, reason: invoice.number }, ...data.movements] : data.movements,
-        products: product
-          ? data.products.map((item) => item.id === product.id ? { ...item, stock: item.stock - quantity } : item)
-          : data.products,
+        movements: [...soldProducts.map((line) => ({ id: newId('m'), productId: line.itemId, date: today, kind: 'Venta' as const, quantity: line.quantity, reason: invoice.number })), ...data.movements],
+        products: data.products.map((product) => {
+          const soldQuantity = soldProducts.filter((line) => line.itemId === product.id).reduce((sum, line) => sum + line.quantity, 0)
+          return soldQuantity ? { ...product, stock: product.stock - soldQuantity } : product
+        }),
       }
     }
     setData(next)
@@ -398,6 +516,11 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
   const markInvoicePaid = (id: string) => {
     setData({ ...data, invoices: data.invoices.map((invoice) => invoice.id === id ? { ...invoice, status: 'Pagada' } : invoice) })
     setNotice('Pago registrado.')
+  }
+
+  const toggleService = (id: string) => {
+    setData({ ...data, services: data.services.map((service) => service.id === id ? { ...service, active: !service.active } : service) })
+    setNotice('Estado del servicio actualizado.')
   }
 
   const exportBackup = () => {
@@ -421,7 +544,9 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
   const searchMatches = (text: string) => text.toLocaleLowerCase('es-CR').includes(search.trim().toLocaleLowerCase('es-CR'))
   const showHeaderAction = section !== 'reportes' && section !== 'configuracion' && section !== 'asistente'
   const primaryAction = section === 'agenda' ? 'appointment' : section === 'pacientes' ? 'patient' : section === 'historial' ? 'note' : section === 'vacunas' ? 'vaccine' : section === 'inventario' ? 'product' : section === 'facturacion' ? 'invoice' : 'patient'
-  const primaryLabel = section === 'agenda' ? 'Nueva cita' : section === 'vacunas' ? 'Registrar vacuna' : section === 'inventario' ? 'Agregar producto' : section === 'facturacion' ? 'Nuevo cobro' : section === 'historial' ? 'Nueva consulta' : 'Nuevo paciente'
+  const primaryLabel = section === 'agenda' ? 'Nueva cita' : section === 'vacunas' ? 'Registrar vacuna' : section === 'inventario' ? 'Agregar producto' : section === 'facturacion' ? 'Nueva factura' : section === 'historial' ? 'Nueva consulta' : 'Nuevo paciente'
+
+  if (!session.isDemo && !cloudLoaded) return <div className="auth-loading cloud-loading"><div className="loading-mark">🐾</div><h2>{cloudLoadError ? 'No se pudo cargar tu clínica' : 'Sincronizando tu clínica…'}</h2><p>{cloudLoadError || 'Estamos cargando los registros protegidos de Firestore.'}</p>{cloudLoadError && <div className="cloud-loading-actions"><Button onClick={() => setCloudRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div>}</div>
 
   const nav = <>
     <div className="brand"><div className="brand-mark"><Icon name="paw" size={23} /></div><div><strong>Open Vet</strong><span>GESTIÓN VETERINARIA</span></div><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><Icon name="close" /></button></div>
@@ -439,7 +564,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
       <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Abrir menú"><Icon name="menu" /></button><div className="breadcrumbs"><span>Open Vet</span><Icon name="chevron" size={13} /><strong>{current.title}</strong></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar paciente o cliente..." aria-label="Buscar" /></label><button className="icon-button notification-button" aria-label="Ver vacunas pendientes" onClick={() => setSection('vacunas')}><Icon name="bell" /><i /></button><span className="topbar-divider" /><div className="topbar-user"><div className="topbar-avatar">{profileInitials}</div><span>{profileName}</span><span className="switch-chevron">⌄</span></div></div></header>
       <div className="content-wrap">
         <div className="page-heading"><div><div className="date-kicker">{section === 'dashboard' ? longDate() : `${session.clinicName} · COSTA RICA`}</div><h1>{current.title}</h1><p>{current.subtitle}</p></div>{showHeaderAction && <div className="page-actions">{section === 'dashboard' && <Button variant="secondary" icon="calendar" onClick={() => setSection('agenda')}>Ver agenda</Button>}<Button icon="plus" onClick={() => openModal(primaryAction)}>{primaryLabel}</Button></div>}</div>
-        <div className="demo-banner"><span className="demo-dot" /><div><strong>Entorno de demostración</strong><span>Los datos se guardan en este navegador. Aún no se emiten comprobantes electrónicos ante Hacienda.</span></div><button className="banner-link" onClick={() => setSection('configuracion')}>Ver detalles <Icon name="chevron" size={13} /></button></div>
+        <div className={`demo-banner ${session.isDemo ? '' : cloudStatus === 'error' ? 'cloud-banner-error' : 'cloud-banner-ready'}`}><span className="demo-dot" /><div><strong>{session.isDemo ? 'Entorno de demostración' : cloudStatus === 'saving' ? 'Guardando cambios…' : cloudStatus === 'error' ? 'Revisa la sincronización' : 'Datos sincronizados'}</strong><span>{session.isDemo ? 'Los datos de ejemplo viven en este navegador. No se emiten comprobantes electrónicos ante Hacienda.' : cloudStatus === 'error' ? cloudLoadError : 'Los registros se guardan en Firestore para tu cuenta. Las facturas siguen siendo borradores internos hasta conectar Hacienda.'}</span></div><button className="banner-link" onClick={() => setSection('configuracion')}>Ver detalles <Icon name="chevron" size={13} /></button></div>
         {section === 'dashboard' && <Dashboard data={data} today={today} appointments={todaysAppointments} vaccines={upcomingVaccines} lowStock={lowStock} go={setSection} add={openModal} />}
         {section === 'agenda' && <Agenda data={data} search={search} setStatus={setAppointmentStatus} add={openModal} />}
         {section === 'pacientes' && <Patients data={data} searchMatches={searchMatches} add={openModal} />}
@@ -447,7 +572,7 @@ function ClinicApp({ session, logout }: { session: Session; logout: () => void |
         {section === 'asistente' && <AssistantChat />}
         {section === 'vacunas' && <Vaccines data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} />}
-        {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} />}
+        {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} toggleService={toggleService} />}
         {section === 'reportes' && <><Reports data={data} /><AssistantDemo data={data} /></>}
         {section === 'configuracion' && <Settings clinicName={session.clinicName} isDemo={session.isDemo} exportBackup={exportBackup} resetDemo={resetDemo} />}
         <footer className="app-footer"><span>Open Vet · MVP 0.1</span><span>{session.clinicName} <i>·</i> CRC (₡)</span></footer>
@@ -562,15 +687,28 @@ function Inventory({ data, searchMatches, add }: { data: VetAIData; searchMatche
     <div className="inventory-cards"><div><span>Productos registrados</span><strong>{data.products.length}</strong><small>en {new Set(data.products.map((product) => product.category)).size} categorías</small></div><div className="inventory-warning"><span>Stock bajo</span><strong>{low.length}</strong><small>Revisar niveles mínimos</small></div><div><span>Valor de inventario</span><strong>{currency(data.products.reduce((total, product) => total + product.stock * product.price, 0))}</strong><small>según precio de venta</small></div></div>
     <div className="subtabs"><button className={tab === 'products' ? 'subtab-active' : ''} onClick={() => setTab('products')}>Productos <span>{data.products.length}</span></button><button className={tab === 'movements' ? 'subtab-active' : ''} onClick={() => setTab('movements')}>Movimientos <span>{data.movements.length}</span></button></div>
     {tab === 'products' ? <><div className="table-toolbar"><div className="table-count">{products.length} productos</div><div className="toolbar-actions"><Button variant="outline" icon="plus" onClick={() => add('stock')}>Ajustar existencias</Button><Button icon="plus" onClick={() => add('product')}>Agregar producto</Button></div></div>
-      <div className="table-scroll"><table><thead><tr><th>PRODUCTO</th><th>CATEGORÍA</th><th>LOTE / CÓDIGO</th><th>EXISTENCIAS</th><th>PRECIO</th><th>VENCIMIENTO</th></tr></thead><tbody>{products.map((product) => { const isLow = product.stock <= product.minimum; return <tr key={product.id}><td><div className="product-name"><span className={`product-icon ${product.category === 'Vacunas' ? 'product-vaccine' : product.category === 'Medicamentos' ? 'product-med' : ''}`}><Icon name={product.category === 'Vacunas' ? 'syringe' : 'box'} size={16} /></span><div><strong>{product.name}</strong><span>{product.sku}</span></div></div></td><td><span className="species-pill">{product.category}</span></td><td className="muted-cell">{product.sku || '—'}</td><td><div className="stock-level"><strong className={isLow ? 'overdue-text' : ''}>{product.stock}</strong><span> / mín. {product.minimum}</span>{isLow && <i />}</div></td><td>{currency(product.price)}</td><td>{product.expires ? dateLabel(product.expires, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td></tr> })}</tbody></table>{products.length === 0 && <EmptyState title="No hay productos" text="Agrega medicamentos, vacunas o insumos al inventario." />}</div></> : <div className="table-scroll"><table><thead><tr><th>FECHA</th><th>PRODUCTO</th><th>MOVIMIENTO</th><th>CANTIDAD</th><th>MOTIVO / REFERENCIA</th></tr></thead><tbody>{movements.map((movement) => <tr key={movement.id}><td>{dateLabel(movement.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>{data.products.find((product) => product.id === movement.productId)?.name ?? 'Producto eliminado'}</td><td><Status>{movement.kind}</Status></td><td><strong>{movement.kind === 'Salida' ? '−' : '+'}{movement.quantity}</strong></td><td>{movement.reason || '—'}</td></tr>)}</tbody></table>{movements.length === 0 && <EmptyState title="Sin movimientos todavía" text="Las ventas y ajustes de existencias quedarán registrados aquí." />}</div>}
+      <div className="table-scroll"><table><thead><tr><th>PRODUCTO</th><th>CATEGORÍA</th><th>LOTE / CÓDIGO</th><th>EXISTENCIAS</th><th>PRECIO BASE</th><th>VENCIMIENTO</th></tr></thead><tbody>{products.map((product) => { const isLow = product.stock <= product.minimum; return <tr key={product.id}><td><div className="product-name"><span className={`product-icon ${product.category === 'Vacunas' ? 'product-vaccine' : product.category === 'Medicamentos' ? 'product-med' : ''}`}><Icon name={product.category === 'Vacunas' ? 'syringe' : 'box'} size={16} /></span><div><strong>{product.name}</strong><span>{product.sku}</span></div></div></td><td><span className="species-pill">{product.category}</span></td><td className="muted-cell">{product.cabysCode || 'CAByS pendiente'}</td><td><div className="stock-level"><strong className={isLow ? 'overdue-text' : ''}>{product.stock}</strong><span> / mín. {product.minimum}</span>{isLow && <i />}</div></td><td>{currency(product.price)}<small className="invoice-product">IVA {product.ivaRate ?? 0}%</small></td><td>{product.expires ? dateLabel(product.expires, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td></tr> })}</tbody></table>{products.length === 0 && <EmptyState title="No hay productos" text="Agrega medicamentos, vacunas o insumos al inventario." />}</div></> : <div className="table-scroll"><table><thead><tr><th>FECHA</th><th>PRODUCTO</th><th>MOVIMIENTO</th><th>CANTIDAD</th><th>MOTIVO / REFERENCIA</th></tr></thead><tbody>{movements.map((movement) => <tr key={movement.id}><td>{dateLabel(movement.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>{data.products.find((product) => product.id === movement.productId)?.name ?? 'Producto eliminado'}</td><td><Status>{movement.kind}</Status></td><td><strong>{movement.kind === 'Salida' ? '−' : '+'}{movement.quantity}</strong></td><td>{movement.reason || '—'}</td></tr>)}</tbody></table>{movements.length === 0 && <EmptyState title="Sin movimientos todavía" text="Las ventas y ajustes de existencias quedarán registrados aquí." />}</div>}
   </section>
 }
 
-function Billing({ data, searchMatches, add, paid }: { data: VetAIData; searchMatches: (text: string) => boolean; add: (kind: string) => void; paid: (id: string) => void }) {
+function Billing({ data, searchMatches, add, paid, toggleService }: { data: VetAIData; searchMatches: (text: string) => boolean; add: (kind: string) => void; paid: (id: string) => void; toggleService: (id: string) => void }) {
+  const [tab, setTab] = useState<'invoices' | 'services'>('invoices')
   const invoices = data.invoices.filter((invoice) => searchMatches(`${invoice.number} ${invoice.description} ${clientName(data.clients, invoice.clientId)} ${getPatientName(data.patients, invoice.patientId)}`)).sort((a, b) => b.date.localeCompare(a.date))
   const outstanding = data.invoices.filter((invoice) => invoice.status === 'Pendiente').reduce((sum, invoice) => sum + invoice.amount, 0)
   const paidThisMonth = data.invoices.filter((invoice) => invoice.date.slice(0, 7) === todayCR().slice(0, 7) && invoice.status === 'Pagada').reduce((sum, invoice) => sum + invoice.amount, 0)
-  return <section className="panel table-panel"><div className="billing-cards"><div><span>Ingresos cobrados este mes</span><strong>{currency(paidThisMonth)}</strong><small>Según pagos registrados</small></div><div><span>Saldo pendiente</span><strong>{currency(outstanding)}</strong><small>{data.invoices.filter((invoice) => invoice.status === 'Pendiente').length} cuentas por cobrar</small></div><div><span>Cuentas registradas</span><strong>{data.invoices.length}</strong><small>Comprobantes internos</small></div></div><div className="billing-note"><Icon name="alert" size={16} /><span>Estos registros son controles internos. No son comprobantes electrónicos autorizados por Hacienda.</span></div><Toolbar count={invoices.length} label="cuentas" add={() => add('invoice')} button="Nuevo cobro" /><div className="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>CLIENTE</th><th>PACIENTE</th><th>DESCRIPCIÓN</th><th>MONTO</th><th>ESTADO</th><th></th></tr></thead><tbody>{invoices.map((invoice) => { const product = data.products.find((item) => item.id === invoice.productId); return <tr key={invoice.id}><td><strong className="invoice-number">{invoice.number}</strong></td><td>{dateLabel(invoice.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>{clientName(data.clients, invoice.clientId)}</td><td>{getPatientName(data.patients, invoice.patientId)}</td><td>{invoice.description}{product ? <small className="invoice-product">{invoice.quantity ?? 1} × {product.name}</small> : null}</td><td><strong>{currency(invoice.amount)}</strong></td><td><Status>{invoice.status}</Status></td><td>{invoice.status === 'Pendiente' ? <button className="small-action" onClick={() => paid(invoice.id)}>Registrar pago</button> : <button className="row-more" aria-label={`Imprimir ${invoice.number}`} onClick={() => window.print()}><Icon name="print" /></button>}</td></tr> })}</tbody></table>{invoices.length === 0 && <EmptyState title="No hay cuentas registradas" text="Los cobros que registres aparecerán aquí." />}</div></section>
+  return <section className="panel table-panel">
+    <div className="billing-cards"><div><span>Ingresos cobrados este mes</span><strong>{currency(paidThisMonth)}</strong><small>Según pagos registrados</small></div><div><span>Saldo pendiente</span><strong>{currency(outstanding)}</strong><small>{data.invoices.filter((invoice) => invoice.status === 'Pendiente').length} cuentas por cobrar</small></div><div><span>Servicios activos</span><strong>{data.services.filter((service) => service.active).length}</strong><small>{data.invoices.length} facturas internas registradas</small></div></div>
+    <div className="billing-note"><Icon name="alert" size={16} /><span>Las facturas guardadas son borradores internos; todavía no se firman ni se envían a Hacienda. No las entregues como comprobantes fiscales.</span></div>
+    <div className="subtabs"><button className={tab === 'invoices' ? 'subtab-active' : ''} onClick={() => setTab('invoices')}>Facturas internas <span>{data.invoices.length}</span></button><button className={tab === 'services' ? 'subtab-active' : ''} onClick={() => setTab('services')}>Servicios y precios <span>{data.services.length}</span></button></div>
+    {tab === 'invoices' ? <>
+      <Toolbar count={invoices.length} label="facturas" add={() => add('invoice')} button="Nueva factura" />
+      <div className="table-scroll"><table><thead><tr><th>NÚMERO</th><th>FECHA</th><th>CLIENTE</th><th>PACIENTE</th><th>DETALLE</th><th>SUBTOTAL</th><th>IVA</th><th>TOTAL</th><th>PAGO</th><th>FISCAL</th><th></th></tr></thead><tbody>{invoices.map((invoice) => { const product = data.products.find((item) => item.id === invoice.productId); const lineSummary = invoice.lines?.map((line) => `${line.quantity} × ${line.description}`).join(', '); return <tr key={invoice.id}><td><strong className="invoice-number">{invoice.number}</strong></td><td>{dateLabel(invoice.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>{clientName(data.clients, invoice.clientId)}</td><td>{getPatientName(data.patients, invoice.patientId)}</td><td>{lineSummary || invoice.description}{product ? <small className="invoice-product">{invoice.quantity ?? 1} × {product.name}</small> : null}{invoice.professionalFeeTotal ? <small className="invoice-product">Honorarios incluidos: {currency(invoice.professionalFeeTotal)}</small> : null}</td><td>{invoice.subtotal !== undefined ? currencyExact(invoice.subtotal) : '—'}</td><td>{invoice.taxTotal !== undefined ? currencyExact(invoice.taxTotal) : '—'}</td><td><strong>{currencyExact(invoice.amount)}</strong></td><td><Status>{invoice.status}</Status></td><td><span className="internal-draft-status">Borrador</span></td><td>{invoice.status === 'Pendiente' ? <button className="small-action" onClick={() => paid(invoice.id)}>Registrar pago</button> : <button className="row-more" aria-label={`Imprimir ${invoice.number}`} onClick={() => window.print()}><Icon name="print" /></button>}</td></tr> })}</tbody></table>{invoices.length === 0 && <EmptyState title="No hay facturas internas" text="Agrega servicios o productos del catálogo para crear la primera." />}</div>
+    </> : <>
+      <div className="table-toolbar"><div className="table-count">{data.services.length} servicios · IVA y honorario configurables</div><div className="toolbar-actions"><Button icon="plus" onClick={() => add('service')}>Agregar servicio</Button></div></div>
+      <div className="table-scroll"><table><thead><tr><th>SERVICIO</th><th>CATEGORÍA</th><th>PRECIO ANTES DE IVA</th><th>IVA CONFIGURADO</th><th>HONORARIO INCLUIDO</th><th>CAByS</th><th>ESTADO</th><th></th></tr></thead><tbody>{data.services.map((service) => <tr key={service.id}><td><strong>{service.name}</strong>{service.description && <small className="invoice-product">{service.description}</small>}</td><td>{service.category || '—'}</td><td>{currency(service.price)}</td><td>{service.ivaRate}%</td><td>{currency(service.professionalFee)}</td><td>{service.cabysCode || 'Pendiente'}</td><td><Status>{service.active ? 'Activo' : 'Inactivo'}</Status></td><td><button className="small-action" onClick={() => toggleService(service.id)}>{service.active ? 'Desactivar' : 'Activar'}</button></td></tr>)}</tbody></table>{data.services.length === 0 && <EmptyState title="Catálogo vacío" text="Agrega servicios con su precio, IVA, honorario incluido y CAByS." />}</div>
+      <p className="billing-catalog-footnote">Los precios e impuestos son configurables por clínica. Confirma la tarifa tributaria y el código CAByS aplicable antes de usar los datos para una emisión fiscal.</p>
+    </>}
+  </section>
 }
 
 function Reports({ data }: { data: VetAIData }) {
@@ -619,5 +757,138 @@ function AssistantDemo({ data }: { data: VetAIData }) {
 }
 
 function Settings({ clinicName, isDemo, exportBackup, resetDemo }: { clinicName: string; isDemo: boolean; exportBackup: () => void; resetDemo: () => void }) {
-  return <div className="settings-grid"><section className="panel settings-panel"><div className="panel-heading"><div><span className="eyebrow">PERFIL DE CLÍNICA</span><h2>Datos generales</h2></div><Button variant="secondary" onClick={() => window.print()}>Imprimir resumen</Button></div><div className="clinic-profile"><div className="clinic-logo">{clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</div><div><strong>{clinicName}</strong><span>Servicios veterinarios multi-especie</span></div></div><div className="settings-fields"><div><span>País</span><strong>Costa Rica</strong></div><div><span>Moneda</span><strong>Colón costarricense · CRC (₡)</strong></div><div><span>Zona horaria</span><strong>America/Costa_Rica (UTC−06:00)</strong></div><div><span>Idioma</span><strong>Español</strong></div><div><span>Identificación tributaria</span><strong className="pending-value">Pendiente de configurar</strong></div></div></section><section className="panel settings-panel"><div className="panel-heading"><div><span className="eyebrow">DATOS</span><h2>Almacenamiento local</h2></div><span className="local-chip"><i /> Solo este navegador</span></div><p className="settings-copy">Este MVP guarda los registros en el almacenamiento del navegador. Todavía no sincroniza historiales entre dispositivos ni valida membresías de clínica en el servidor. No uses datos clínicos reales hasta conectar una base protegida.</p><div className="settings-action"><div><strong>Descargar respaldo</strong><span>Guarda una copia JSON de los registros actuales.</span></div><Button variant="outline" icon="download" onClick={exportBackup}>Descargar</Button></div>{isDemo && <div className="settings-action"><div><strong>Restaurar datos de demostración</strong><span>Vuelve a cargar los ejemplos iniciales.</span></div><Button variant="ghost" onClick={resetDemo}>Restaurar</Button></div>}</section><section className="panel settings-panel full-span"><div className="panel-heading"><div><span className="eyebrow">FACTURACIÓN ELECTRÓNICA</span><h2>Configuración para Costa Rica</h2></div><span className="pending-chip">Integración pendiente</span></div><p className="settings-copy">El módulo actual permite controlar cobros internos, pero no genera ni firma XML, no se conecta con el Ministerio de Hacienda y no constituye facturación electrónica válida. Para emitir comprobantes será necesario implementar el formato y el flujo oficial vigentes, configurar la identidad tributaria de la clínica y enlazar un proveedor o servicio autorizado.</p><div className="compliance-reference"><span>Referencias oficiales para la integración:</span><a href="https://www.hacienda.go.cr/docs/ANEXOS_Y_ESTRUCTURAS_V4.4.pdf" target="_blank" rel="noreferrer">Anexos y estructuras de comprobantes electrónicos v4.4 <Icon name="chevron" size={13} /></a><a href="https://www.hacienda.go.cr/docs/REGLAMENTO_DE_COMPROBANTES_ELECTRONICOS.pdf" target="_blank" rel="noreferrer">Reglamento de comprobantes electrónicos <Icon name="chevron" size={13} /></a></div></section><section className="settings-footnote"><Icon name="alert" size={16} /><span>La licencia del repositorio es GPL-3.0. La estrategia de distribución debe revisarse antes de comercializar el servicio.</span></section></div>
+  const [haciendaStatus, setHaciendaStatus] = useState<{ configured: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; username?: string; updatedAt?: string } | null>(null)
+  const [haciendaLoading, setHaciendaLoading] = useState(false)
+  const [haciendaSaving, setHaciendaSaving] = useState(false)
+  const [haciendaMessage, setHaciendaMessage] = useState('')
+  const [haciendaError, setHaciendaError] = useState('')
+
+  const loadHaciendaStatus = async () => {
+    const user = firebaseAuth?.currentUser
+    if (!user) return
+    setHaciendaLoading(true)
+    setHaciendaError('')
+    try {
+      const token = await user.getIdToken()
+      const response = await fetch('/api/hacienda/credentials', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+      const payload = await response.json() as typeof haciendaStatus & { error?: string }
+      if (!response.ok) throw new Error(payload?.error || 'No se pudo consultar la configuración de TRIBU.')
+      setHaciendaStatus(payload)
+    } catch (error) {
+      setHaciendaError(error instanceof Error ? error.message : 'No se pudo consultar la configuración de TRIBU.')
+    } finally {
+      setHaciendaLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!isDemo) void loadHaciendaStatus()
+  }, [isDemo])
+
+  const saveHaciendaCredentials = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fileInput = form.elements.namedItem('p12File') as HTMLInputElement | null
+    const file = fileInput?.files?.[0]
+    if (!file) {
+      setHaciendaError('Selecciona el archivo de certificado .p12.')
+      return
+    }
+    if (!file.name.toLowerCase().endsWith('.p12') || file.size > 512_000) {
+      setHaciendaError('El certificado debe ser un archivo .p12 de hasta 512 KB.')
+      return
+    }
+
+    setHaciendaSaving(true)
+    setHaciendaMessage('')
+    setHaciendaError('')
+    try {
+      const user = firebaseAuth?.currentUser
+      if (!user) throw new Error('Vuelve a iniciar sesión para guardar las credenciales.')
+      const token = await user.getIdToken()
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let binary = ''
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+      }
+      const formData = new FormData(form)
+      const response = await fetch('/api/hacienda/credentials', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          environment: formData.get('environment'),
+          taxpayerIdType: formData.get('taxpayerIdType'),
+          taxpayerId: formData.get('taxpayerId'),
+          username: formData.get('username'),
+          password: formData.get('password'),
+          p12Base64: btoa(binary),
+          p12Pin: formData.get('p12Pin'),
+        }),
+      })
+      const payload = await response.json() as { configured?: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; updatedAt?: string; error?: string }
+      if (!response.ok) throw new Error(payload.error || 'No se pudieron validar las credenciales.')
+      setHaciendaStatus(payload as NonNullable<typeof haciendaStatus>)
+      setHaciendaMessage('Acceso de Hacienda y certificado validados; las credenciales se guardaron cifradas en el servidor.')
+      form.reset()
+    } catch (error) {
+      setHaciendaError(error instanceof Error ? error.message : 'No se pudieron guardar las credenciales.')
+    } finally {
+      setHaciendaSaving(false)
+    }
+  }
+
+  const removeHaciendaCredentials = async () => {
+    try {
+      const user = firebaseAuth?.currentUser
+      if (!user) throw new Error('Vuelve a iniciar sesión para quitar las credenciales.')
+      const token = await user.getIdToken()
+      const response = await fetch('/api/hacienda/credentials', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+      const payload = await response.json() as { error?: string }
+      if (!response.ok) throw new Error(payload.error || 'No se pudieron eliminar las credenciales.')
+      setHaciendaStatus({ configured: false })
+      setHaciendaMessage('Se eliminaron las credenciales guardadas en el servidor.')
+      setHaciendaError('')
+    } catch (error) {
+      setHaciendaError(error instanceof Error ? error.message : 'No se pudieron eliminar las credenciales.')
+    }
+  }
+
+  return <div className="settings-grid">
+    <section className="panel settings-panel">
+      <div className="panel-heading"><div><span className="eyebrow">PERFIL DE CLÍNICA</span><h2>Datos generales</h2></div><Button variant="secondary" onClick={() => window.print()}>Imprimir resumen</Button></div>
+      <div className="clinic-profile"><div className="clinic-logo">{clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</div><div><strong>{clinicName}</strong><span>Servicios veterinarios multi-especie</span></div></div>
+      <div className="settings-fields"><div><span>País</span><strong>Costa Rica</strong></div><div><span>Moneda</span><strong>Colón costarricense · CRC (₡)</strong></div><div><span>Zona horaria</span><strong>America/Costa_Rica (UTC−06:00)</strong></div><div><span>Idioma</span><strong>Español</strong></div><div><span>Identificación tributaria</span><strong className="pending-value">Pendiente de configurar</strong></div></div>
+    </section>
+    <section className="panel settings-panel">
+      <div className="panel-heading"><div><span className="eyebrow">DATOS</span><h2>{isDemo ? 'Almacenamiento local' : 'Base de datos Firestore'}</h2></div><span className="local-chip"><i /> {isDemo ? 'Solo este navegador' : 'Espacio privado'}</span></div>
+      <p className="settings-copy">{isDemo ? 'El modo demo guarda ejemplos en este navegador. Los datos de demostración se pueden restaurar desde aquí.' : 'Los registros se sincronizan en Firestore y el acceso queda aislado por cuenta de Firebase. El nombre de clínica es una etiqueta; invitar a más usuarios y compartir un espacio entre cuentas será una etapa posterior.'}</p>
+      <div className="settings-action"><div><strong>Descargar respaldo</strong><span>Guarda una copia JSON de los registros actuales.</span></div><Button variant="outline" icon="download" onClick={exportBackup}>Descargar</Button></div>
+      {isDemo && <div className="settings-action"><div><strong>Restaurar datos de demostración</strong><span>Vuelve a cargar los ejemplos iniciales.</span></div><Button variant="ghost" onClick={resetDemo}>Restaurar</Button></div>}
+    </section>
+    <section className="panel settings-panel full-span">
+      <div className="panel-heading"><div><span className="eyebrow">FACTURACIÓN ELECTRÓNICA</span><h2>Hacienda / TRIBU-CR</h2></div><span className={haciendaStatus?.configured ? 'local-chip' : 'pending-chip'}>{haciendaStatus?.configured ? 'Acceso validado' : 'Emisión fiscal pendiente'}</span></div>
+      <p className="settings-copy">Los comprobantes actuales siguen siendo borradores internos. Puedes preparar aquí la conexión segura: el servidor valida tu usuario/contraseña y el certificado .p12; el SDK obtiene el token temporal de Hacienda. Esto aún no envía facturas.</p>
+      {isDemo ? <div className="hacienda-message">La conexión tributaria solo está disponible en una cuenta autenticada, nunca en el modo demo.</div> : <>
+        {haciendaStatus?.configured && <div className="hacienda-credential-status"><strong>Credenciales guardadas y cifradas</strong><span>{haciendaStatus.environment === 'sandbox' ? 'Pruebas (sandbox)' : 'Producción'} · Identificación {haciendaStatus.taxpayerId} · Usuario {haciendaStatus.username}</span><Button variant="ghost" onClick={() => { void removeHaciendaCredentials() }}>Eliminar conexión</Button></div>}
+        {haciendaError && <div className="hacienda-message hacienda-error" role="alert">{haciendaError}</div>}
+        {haciendaMessage && <div className="hacienda-message hacienda-success" role="status">{haciendaMessage}</div>}
+        {haciendaLoading && <p className="settings-copy">Consultando conexión segura…</p>}
+        <form className="hacienda-form" onSubmit={(event) => { void saveHaciendaCredentials(event) }}>
+          <div className="form-grid">
+            <label className="form-field"><span>Ambiente de Hacienda</span><select name="environment" defaultValue="sandbox"><option value="sandbox">Pruebas (sandbox)</option><option value="production">Producción</option></select></label>
+            <label className="form-field"><span>Tipo de identificación tributaria</span><select name="taxpayerIdType" defaultValue="02"><option value="01">Persona física</option><option value="02">Persona jurídica</option><option value="03">DIMEX</option><option value="04">NITE</option></select></label>
+            <label className="form-field"><span>Número de identificación</span><input name="taxpayerId" inputMode="numeric" pattern="[0-9]{9,12}" minLength={9} maxLength={12} required placeholder="Solo números" /></label>
+            <label className="form-field"><span>Usuario de acceso a Hacienda / IDP</span><input name="username" autoComplete="username" required minLength={3} maxLength={200} /></label>
+            <label className="form-field"><span>Contraseña de Hacienda</span><input name="password" type="password" autoComplete="new-password" required maxLength={500} /></label>
+            <label className="form-field"><span>PIN del certificado .p12</span><input name="p12Pin" type="password" autoComplete="new-password" required maxLength={200} /></label>
+            <label className="form-field field-wide"><span>Certificado criptográfico (.p12, máximo 512 KB)</span><input name="p12File" type="file" accept=".p12,application/x-pkcs12" required /></label>
+          </div>
+          <p className="hacienda-form-note">Envío cifrado por HTTPS a Open Vet. El certificado y las claves solo viven en memoria durante el envío y se guardan cifrados en Firestore del servidor; nunca se guardan en este navegador. Elige sandbox para validar antes de producción.</p>
+          <div className="hacienda-form-actions"><Button type="submit" icon="check" disabled={haciendaSaving}>{haciendaSaving ? 'Validando y guardando…' : 'Validar y guardar conexión'}</Button><Button type="button" variant="ghost" onClick={() => { void loadHaciendaStatus() }}>Actualizar estado</Button></div>
+        </form>
+      </>}
+      <div className="compliance-reference"><span>Referencias de integración:</span><a href="https://github.com/DojoCodingLabs/hacienda-cr" target="_blank" rel="noreferrer">SDK TypeScript para Hacienda v4.4 <Icon name="chevron" size={13} /></a><a href="https://www.hacienda.go.cr/docs/ANEXOS_Y_ESTRUCTURAS_V4.4.pdf" target="_blank" rel="noreferrer">Anexos y estructuras oficiales v4.4 <Icon name="chevron" size={13} /></a><a href="https://www.hacienda.go.cr/docs/REGLAMENTO_DE_COMPROBANTES_ELECTRONICOS.pdf" target="_blank" rel="noreferrer">Reglamento de comprobantes electrónicos <Icon name="chevron" size={13} /></a></div>
+    </section>
+    <section className="settings-footnote"><Icon name="alert" size={16} /><span>La licencia del repositorio es GPL-3.0. La estrategia de distribución debe revisarse antes de comercializar el servicio.</span></section>
+  </div>
 }

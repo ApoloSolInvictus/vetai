@@ -88,7 +88,21 @@ export type Product = {
   stock: number
   minimum: number
   price: number
+  ivaRate: number
+  cabysCode: string
   expires: string
+}
+
+export type Service = {
+  id: string
+  name: string
+  category: string
+  description: string
+  price: number
+  ivaRate: number
+  cabysCode: string
+  professionalFee: number
+  active: boolean
 }
 
 export type InventoryMovement = {
@@ -109,8 +123,26 @@ export type Invoice = {
   description: string
   amount: number
   status: 'Pagada' | 'Pendiente' | 'Anulada'
+  fiscalStatus?: 'Borrador interno'
+  lines?: InvoiceLine[]
+  subtotal?: number
+  taxTotal?: number
+  professionalFeeTotal?: number
   productId?: string
   quantity?: number
+}
+
+export type InvoiceLine = {
+  itemType: 'service' | 'product'
+  itemId: string
+  description: string
+  cabysCode: string
+  quantity: number
+  unitPrice: number
+  ivaRate: number
+  subtotal: number
+  taxAmount: number
+  professionalFee: number
 }
 
 export type VetAIData = {
@@ -121,6 +153,7 @@ export type VetAIData = {
   prescriptions: Prescription[]
   vaccines: Vaccine[]
   products: Product[]
+  services: Service[]
   movements: InventoryMovement[]
   invoices: Invoice[]
 }
