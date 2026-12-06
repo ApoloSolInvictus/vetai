@@ -47,7 +47,16 @@ El campo de clínica/código es una etiqueta que se conserva en el navegador y s
 
 ## 6. OpenAI en modo de prueba
 
-El chat veterinario, los reportes y el cierre de caja son demostraciones locales y no hacen llamadas a OpenAI. El chat permite probar los perfiles de responsable y médico veterinario con distintas especies, pero sus respuestas son guiones de ejemplo. Cuando se agregue integración real, la clave deberá guardarse en Vercel como `OPENAI_API_KEY` para funciones del servidor. No se debe usar un prefijo `VITE_` para esa clave porque la expondría al navegador.
+El chat veterinario, los reportes y el cierre de caja son demostraciones locales y no hacen llamadas a OpenAI. El chat permite probar los perfiles de responsable y médico veterinario con distintas especies, pero sus respuestas son guiones de ejemplo.
+
+La configuración prevista para una futura integración de servidor es:
+
+```dotenv
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-6.2-astra
+```
+
+El ID `gpt-6.2-astra` corresponde a [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra). Crea una API key de proyecto desde [OpenAI Platform](https://platform.openai.com/api-keys) y guarda `OPENAI_API_KEY` como secreto en Vercel, sin prefijo `VITE_`, nunca en GitHub ni en el navegador. Estas variables no hacen nada mientras no se implemente una función de servidor que las consuma; el chat sigue en modo demo. Revisa los [precios oficiales de la API](https://developers.openai.com/api/docs/pricing) antes de activarla.
 
 ## Referencias oficiales
 
