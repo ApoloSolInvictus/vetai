@@ -91,6 +91,15 @@ export type Product = {
   ivaRate: number
   cabysCode: string
   expires: string
+  brand?: string
+  presentation?: string
+  species?: string
+  unit?: string
+  cost?: number
+  supplier?: string
+  lot?: string
+  requiresPrescription?: boolean
+  refrigerated?: boolean
 }
 
 export type Service = {

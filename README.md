@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-El botón de modo demo carga información de ejemplo en el navegador. Las cuentas autenticadas con Firebase empiezan vacías. Una cuenta puede crear una clínica y generar un código privado de invitación; los registros se comparten solo con cuentas activas en esa clínica. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
+El botón de modo demo carga información de ejemplo en el navegador. Las cuentas autenticadas pueden entrar con correo/contraseña o Google (Gmail). Al completar el acceso pueden elegir perfil de cliente, crear una clínica o unirse con invitación; el perfil de cliente no accede a historiales clínicos. Los datos de clínica se comparten solo con miembros activos. El inventario acepta cargas CSV, `.xlsx` y `.xls` con vista previa, validación de filas y control de SKU duplicados. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
 
 ## Facturación para Costa Rica
 
@@ -36,20 +36,29 @@ VITE_FIREBASE_APP_ID=
 
 Selecciona **Production** y **Preview** (y **Development** si también usarás `vercel dev`). Después de guardarlas, redeploya para que se apliquen.
 
-## Variables privadas para servidor y Hacienda
+## Variables privadas de Vercel para Firebase y Hacienda
 
-Añade también estas variables en Vercel. Las tres variables `FIREBASE_ADMIN_*` se toman de una cuenta de servicio dedicada del proyecto; `CREDENTIAL_ENCRYPTION_KEY` es una clave aleatoria de 32 bytes en hexadecimal. Los pasos y el comando para generarla están en [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md).
+La conexión recomendada no necesita descargar ni copiar el JSON de una cuenta de servicio. Configura Vercel OIDC con Google Workload Identity Federation siguiendo [la guía paso a paso](docs/FIREBASE_VERCEL_SETUP.md), y agrega estas variables a Vercel. `GCP_AUDIENCE` se copia de la configuración del proveedor de identidad en Google Cloud.
 
 ```dotenv
-FIREBASE_ADMIN_PROJECT_ID=
-FIREBASE_ADMIN_CLIENT_EMAIL=
-FIREBASE_ADMIN_PRIVATE_KEY=
+GCP_PROJECT_ID=openvet-52bbb
+GCP_PROJECT_NUMBER=649573859804
+GCP_SERVICE_ACCOUNT_EMAIL=
+GCP_WORKLOAD_IDENTITY_POOL_ID=
+GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID=
+GCP_AUDIENCE=
 CREDENTIAL_ENCRYPTION_KEY=
 ```
+
+`CREDENTIAL_ENCRYPTION_KEY` es una clave aleatoria de 32 bytes en hexadecimal, necesaria solo para guardar credenciales cifradas de Hacienda. Las variables heredadas `FIREBASE_ADMIN_CLIENT_EMAIL` y `FIREBASE_ADMIN_PRIVATE_KEY` son opcionales para desarrollo o instalaciones antiguas; no se requieren con Workload Identity.
 
 No agregues usuario, contraseña, PIN, certificado o token de Hacienda como variables del navegador. La pantalla segura de Configuración solicita credenciales IDP y certificado `.p12`, valida ambos con Hacienda/sandbox y solo muestra datos enmascarados. No guarda secretos en `localStorage`.
 
 Configura las reglas de Firestore con [firestore.rules](firestore.rules): las colecciones privadas, membresías e invitaciones quedan bloqueadas al cliente; los miembros activos solo pueden acceder a las colecciones clínicas permitidas. Una invitación es una clave de acceso: compártela en privado y renuévala para revocarla. La persona propietaria puede quitar miembros desde Configuración.
+
+## Importar inventario
+
+En **Inventario → Importar CSV / Excel** puedes subir `.csv`, `.xlsx` y `.xls` de hasta 10 MB y 5,000 filas. Descarga la plantilla desde el mismo diálogo. Se requieren los encabezados `Nombre`, `SKU` y `Precio`; están disponibles también categoría, marca, presentación, especie, unidad, costo, stock, mínimo, IVA, CAByS, proveedor, lote, vencimiento, requiere receta y refrigeración. La vista previa omite filas con errores y SKUs duplicados; al confirmar, las existencias iniciales se registran como entradas de inventario.
 
 ## Variables opcionales para OpenAI
 

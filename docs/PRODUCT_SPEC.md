@@ -17,8 +17,8 @@ Estos supuestos permiten avanzar con el diseño y siguen sujetos a confirmación
 - El modelo de paciente será multi-especie desde el inicio. Los primeros formularios y flujos clínicos se priorizarán con veterinarios piloto.
 - Primer mercado: Costa Rica. La configuración inicial usará español, colones y zona horaria America/Costa_Rica.
 - La interfaz inicial permite registrar clientes, pacientes, agenda, consultas, recetas, vacunas, existencias, ventas y cobros.
-- Firebase Authentication ofrece acceso por correo/contraseña y Google. La primera cuenta crea la clínica y puede invitar a otras cuentas con un código privado, gestionado en servidor.
-- Las cuentas autenticadas empiezan con registros vacíos; solo el modo demo carga pacientes ficticios. Los datos se sincronizan en Firestore por clínica y las reglas verifican que la cuenta tenga una membresía activa. Hay roles iniciales de propietaria y miembro; la propietaria administra invitaciones y conexión de Hacienda.
+- Firebase Authentication ofrece acceso por correo/contraseña y Google/Gmail. Después de autenticarse, la persona elige cuenta de cliente, crear clínica o unirse con invitación. Sin invitación, el acceso queda como cliente y no obtiene permisos clínicos.
+- Las cuentas autenticadas empiezan sin datos de ejemplo; solo el modo demo carga muestras. Los datos se sincronizan en Firestore por clínica. Las operaciones de membresía y perfiles se administran desde funciones de servidor con identidad temporal de Vercel/Google, no con una clave JSON permanente. Hay roles iniciales de propietaria y miembro.
 - El chat veterinario para responsables y profesionales y los botones de resumen de reportes/cierre de caja son simulaciones locales; no llaman a OpenAI ni requieren una clave.
 - Las facturas del MVP son borradores internos. La configuración de Hacienda permite validar credenciales IDP y certificado `.p12` en el servidor y guardarlos cifrados; no crea, firma ni envía comprobantes fiscales.
 - El primer flujo de facturación registra borradores internos desde un catálogo de servicios y productos; guarda precio, IVA configurable, CAByS y honorarios incluidos sin afirmar emisión fiscal.
@@ -84,6 +84,7 @@ Una cuenta puede tener más de una sede, y una persona, finca, organización o c
 ### Inventario, servicios y ventas
 
 - Catálogo de servicios, medicamentos y productos, precios, impuestos configurables y proveedores.
+- Importación inicial de catálogo desde CSV y Excel con vista previa, validación y omisión de SKU duplicados; incluye campos de marca, presentación, especie, unidad, costo, precio, stock, IVA, CAByS, lote y vencimiento.
 - Entradas, salidas, ajustes, devoluciones y transferencias con historial.
 - Existencias por ubicación y alertas de reposición.
 - Lotes, vencimientos y costo de compra cuando aplique.
@@ -117,7 +118,7 @@ La primera versión debe completar el recorrido principal de una clínica piloto
 - Registro y búsqueda de responsables y pacientes, con campos comunes y configuración multi-especie.
 - Historia clínica básica, consultas, mediciones, tratamientos, recetas aprobadas por el veterinario y archivos.
 - Cuenta, registro de pagos y comprobante según el alcance legal que se confirme.
-- Inventario sencillo con existencias, movimientos y vencimientos.
+- Inventario con existencias, movimientos, vencimientos y carga de productos desde CSV/Excel.
 - Recordatorios registrados dentro del sistema; envío automático sujeto a escoger canal y proveedor.
 - Reportes operativos iniciales y bitácora de cambios.
 

@@ -6,6 +6,8 @@ import AssistantChat from './AssistantChat'
 import Login, { pendingClinicInviteKey } from './Login'
 import ClinicAccess, { type ClinicMembership } from './ClinicAccess'
 import ClinicTeam from './ClinicTeam'
+import ProductImport from './ProductImport'
+import ClientPortal from './ClientPortal'
 import { readApiJson } from './api'
 import { firebaseAuth, firebaseReady } from './firebase'
 import type { Appointment, Client, InventoryMovement, Invoice, InvoiceLine, MedicalNote, Patient, Prescription, Product, Section, Service, Vaccine, VetAIData } from './types'
@@ -202,7 +204,7 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
           </>}
           {kind === 'product' && <>
             <Field label="Nombre del producto" name="name" required placeholder="Nombre" wide />
-            <SelectField label="Categoría" name="category" options={['Medicamentos', 'Vacunas', 'Insumos', 'Alimentos', 'Otros'].map((value) => ({ value, label: value }))} />
+            <SelectField label="Categoría" name="category" options={['Mascotas', 'Alimentos', 'Medicamentos', 'Vacunas', 'Ganado', 'Equinos', 'Aves', 'Finca y agricultura', 'Herramientas', 'Insumos', 'Otros'].map((value) => ({ value, label: value }))} />
             <Field label="Código" name="sku" placeholder="SKU" />
             <Field label="Existencias" name="stock" type="number" min="0" required defaultValue="0" />
             <Field label="Mínimo de alerta" name="minimum" type="number" min="0" defaultValue="5" />
@@ -257,6 +259,8 @@ export default function App() {
   const [activeClinic, setActiveClinic] = useState(() => localStorage.getItem('vetai-active-clinic') ?? '')
   const [authLoading, setAuthLoading] = useState(Boolean(firebaseReady))
   const [memberships, setMemberships] = useState<ClinicMembership[]>([])
+  const [accountType, setAccountType] = useState<'clinic' | 'client' | null>(null)
+  const [accountDisplayName, setAccountDisplayName] = useState('')
   const [membershipLoading, setMembershipLoading] = useState(Boolean(firebaseReady))
   const [membershipError, setMembershipError] = useState('')
   const [membershipRetry, setMembershipRetry] = useState(0)
@@ -276,6 +280,8 @@ export default function App() {
       if (user) setDemoMode(false)
       if (!user) {
         setMemberships([])
+        setAccountType(null)
+        setAccountDisplayName('')
         setMembershipError('')
         setActiveClinicId('')
         setPendingLoginInviteCode('')
@@ -323,13 +329,15 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         })
-        const payload = await readApiJson<{ memberships?: ClinicMembership[] }>(response)
+        const payload = await readApiJson<{ memberships?: ClinicMembership[]; accountType?: 'clinic' | 'client' | null; displayName?: string }>(response)
         if (cancelled) return
         const nextMemberships = payload.memberships || []
         if (joinedMembership && !nextMemberships.some((membership) => membership.clinicId === joinedMembership?.clinicId)) {
           nextMemberships.push(joinedMembership)
         }
         setMemberships(nextMemberships)
+        setAccountType(payload.accountType ?? null)
+        setAccountDisplayName(payload.displayName || firebaseUser.displayName || '')
         const savedClinicId = localStorage.getItem(`vetai-active-clinic-${firebaseUser.uid}`) || ''
         const selected = (joinedMembership && nextMemberships.find((membership) => membership.clinicId === joinedMembership?.clinicId))
           || nextMemberships.find((membership) => membership.clinicId === savedClinicId)
@@ -384,11 +392,17 @@ export default function App() {
     setMembershipRetry((attempt) => attempt + 1)
   }
 
+  const connectClientAccount = (displayName: string) => {
+    setAccountType('client')
+    setAccountDisplayName(displayName)
+  }
+
   if (authLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando Open Vet…</span></div>
   if (!firebaseUser && !demoMode) return <Login initialClinic={activeClinic} onDemo={(clinic) => { selectDemoClinic(clinic); setDemoMode(true) }} />
   if (firebaseUser && membershipLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Buscando las clínicas de tu cuenta…</span></div>
   if (firebaseUser && membershipError) return <div className="auth-loading"><div className="loading-mark">🐾</div><h2>No se pudo cargar tu acceso</h2><p>{membershipError}</p><div className="cloud-loading-actions"><Button onClick={() => setMembershipRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div></div>
-  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onLogout={logout} />
+  if (firebaseUser && memberships.length === 0 && accountType === 'client') return <ClientPortal user={firebaseUser} displayName={accountDisplayName} onLogout={logout} />
+  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onClientRegistered={connectClientAccount} onLogout={logout} />
   if (!session) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando el espacio de clínica…</span></div>
   return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} initialNotice={loginNotice} onSelectClinic={selectMembership} logout={logout} />
 }
@@ -618,6 +632,15 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
     setNotice('Registro guardado.')
   }
 
+  const importProducts = (items: Omit<Product, 'id'>[]) => {
+    const imported = items.map((product) => ({ ...product, id: newId('i') }))
+    const importedMovements: InventoryMovement[] = imported.filter((product) => product.stock > 0).map((product) => ({
+      id: newId('m'), productId: product.id, date: todayCR(), kind: 'Entrada', quantity: product.stock, reason: 'Carga inicial CSV/Excel',
+    }))
+    setData({ ...data, products: [...imported, ...data.products], movements: [...importedMovements, ...data.movements] })
+    setNotice(`Se importaron ${imported.length} productos. Las existencias iniciales quedaron como entradas de inventario.`)
+  }
+
   const setAppointmentStatus = (id: string, status: Appointment['status']) => {
     setData({ ...data, appointments: data.appointments.map((item) => item.id === id ? { ...item, status } : item) })
     setNotice(status === 'Completada' ? 'Cita marcada como completada.' : 'Estado de cita actualizado.')
@@ -681,7 +704,7 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
         {section === 'historial' && <Records data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'asistente' && <AssistantChat />}
         {section === 'vacunas' && <Vaccines data={data} searchMatches={searchMatches} add={openModal} />}
-        {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} />}
+        {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} onImportProducts={importProducts} />}
         {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} toggleService={toggleService} />}
         {section === 'reportes' && <><Reports data={data} /><AssistantDemo data={data} /></>}
         {section === 'configuracion' && <Settings clinicId={session.clinicId} role={session.role} clinicName={session.clinicName} isDemo={session.isDemo} initialInviteCode={initialInviteCode} exportBackup={exportBackup} resetDemo={resetDemo} />}
@@ -788,16 +811,18 @@ function Vaccines({ data, searchMatches, add }: { data: VetAIData; searchMatches
   return <section className="panel table-panel"><div className="vaccine-summary"><div className="vaccine-summary-icon"><Icon name="syringe" /></div><div><strong>{data.vaccines.filter((vaccine) => vaccine.due < today).length} vencidas</strong><span>Requieren seguimiento prioritario</span></div><i /><div><strong>{data.vaccines.filter((vaccine) => vaccine.due >= today && vaccine.due <= dateOffset(30)).length} próximas</strong><span>En los próximos 30 días</span></div></div><Toolbar count={list.length} label="registros" add={() => add('vaccine')} button="Registrar vacuna" /><div className="table-scroll"><table><thead><tr><th>PRÓXIMO CONTROL</th><th>PACIENTE / GRUPO</th><th>VACUNA O CONTROL</th><th>APLICADA</th><th>LOTE</th><th>RESPONSABLE</th><th>ESTADO</th></tr></thead><tbody>{list.map((vaccine) => { const patient = getPatient(data.patients, vaccine.patientId); const overdue = vaccine.due < today; return <tr key={vaccine.id}><td><strong className={overdue ? 'overdue-text' : ''}>{dateLabel(vaccine.due, { day: 'numeric', month: 'short', year: 'numeric' })}</strong></td><td><div className="person-cell"><Avatar name={patient?.name ?? 'P'} species={patient?.species} small /><div><strong>{patient?.name ?? 'Paciente'}</strong><span>{patient?.species}{patient?.kind === 'group' ? ` · ${patient.groupSize} animales` : ''}</span></div></div></td><td>{vaccine.name}</td><td>{dateLabel(vaccine.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td className="muted-cell">{vaccine.lot || '—'}</td><td>{patient ? clientName(data.clients, patient.clientId) : '—'}</td><td><Status>{overdue ? 'Vencida' : vaccine.due <= dateOffset(30) ? 'Próxima' : 'Programada'}</Status></td></tr> })}</tbody></table>{list.length === 0 && <EmptyState title="No hay vacunas registradas" text="Registra aplicaciones y programas sus próximos refuerzos." />}</div></section>
 }
 
-function Inventory({ data, searchMatches, add }: { data: VetAIData; searchMatches: (text: string) => boolean; add: (kind: string) => void }) {
+function Inventory({ data, searchMatches, add, onImportProducts }: { data: VetAIData; searchMatches: (text: string) => boolean; add: (kind: string) => void; onImportProducts: (products: Omit<Product, 'id'>[]) => void }) {
   const [tab, setTab] = useState<'products' | 'movements'>('products')
-  const products = data.products.filter((product) => searchMatches(`${product.name} ${product.category} ${product.sku}`))
+  const [showImport, setShowImport] = useState(false)
+  const products = data.products.filter((product) => searchMatches(`${product.name} ${product.category} ${product.sku} ${product.brand || ''} ${product.presentation || ''} ${product.species || ''} ${product.supplier || ''}`))
   const movements = data.movements.filter((movement) => searchMatches(`${data.products.find((product) => product.id === movement.productId)?.name ?? ''} ${movement.kind} ${movement.reason}`)).sort((a, b) => b.date.localeCompare(a.date))
   const low = products.filter((product) => product.stock <= product.minimum)
   return <section className="panel table-panel">
     <div className="inventory-cards"><div><span>Productos registrados</span><strong>{data.products.length}</strong><small>en {new Set(data.products.map((product) => product.category)).size} categorías</small></div><div className="inventory-warning"><span>Stock bajo</span><strong>{low.length}</strong><small>Revisar niveles mínimos</small></div><div><span>Valor de inventario</span><strong>{currency(data.products.reduce((total, product) => total + product.stock * product.price, 0))}</strong><small>según precio de venta</small></div></div>
     <div className="subtabs"><button className={tab === 'products' ? 'subtab-active' : ''} onClick={() => setTab('products')}>Productos <span>{data.products.length}</span></button><button className={tab === 'movements' ? 'subtab-active' : ''} onClick={() => setTab('movements')}>Movimientos <span>{data.movements.length}</span></button></div>
-    {tab === 'products' ? <><div className="table-toolbar"><div className="table-count">{products.length} productos</div><div className="toolbar-actions"><Button variant="outline" icon="plus" onClick={() => add('stock')}>Ajustar existencias</Button><Button icon="plus" onClick={() => add('product')}>Agregar producto</Button></div></div>
+    {tab === 'products' ? <><div className="table-toolbar"><div className="table-count">{products.length} productos</div><div className="toolbar-actions"><Button variant="outline" icon="download" onClick={() => setShowImport(true)}>Importar CSV / Excel</Button><Button variant="outline" icon="plus" onClick={() => add('stock')}>Ajustar existencias</Button><Button icon="plus" onClick={() => add('product')}>Agregar producto</Button></div></div>
       <div className="table-scroll"><table><thead><tr><th>PRODUCTO</th><th>CATEGORÍA</th><th>LOTE / CÓDIGO</th><th>EXISTENCIAS</th><th>PRECIO BASE</th><th>VENCIMIENTO</th></tr></thead><tbody>{products.map((product) => { const isLow = product.stock <= product.minimum; return <tr key={product.id}><td><div className="product-name"><span className={`product-icon ${product.category === 'Vacunas' ? 'product-vaccine' : product.category === 'Medicamentos' ? 'product-med' : ''}`}><Icon name={product.category === 'Vacunas' ? 'syringe' : 'box'} size={16} /></span><div><strong>{product.name}</strong><span>{product.sku}</span></div></div></td><td><span className="species-pill">{product.category}</span></td><td className="muted-cell">{product.cabysCode || 'CAByS pendiente'}</td><td><div className="stock-level"><strong className={isLow ? 'overdue-text' : ''}>{product.stock}</strong><span> / mín. {product.minimum}</span>{isLow && <i />}</div></td><td>{currency(product.price)}<small className="invoice-product">IVA {product.ivaRate ?? 0}%</small></td><td>{product.expires ? dateLabel(product.expires, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td></tr> })}</tbody></table>{products.length === 0 && <EmptyState title="No hay productos" text="Agrega medicamentos, vacunas o insumos al inventario." />}</div></> : <div className="table-scroll"><table><thead><tr><th>FECHA</th><th>PRODUCTO</th><th>MOVIMIENTO</th><th>CANTIDAD</th><th>MOTIVO / REFERENCIA</th></tr></thead><tbody>{movements.map((movement) => <tr key={movement.id}><td>{dateLabel(movement.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td>{data.products.find((product) => product.id === movement.productId)?.name ?? 'Producto eliminado'}</td><td><Status>{movement.kind}</Status></td><td><strong>{movement.kind === 'Salida' ? '−' : '+'}{movement.quantity}</strong></td><td>{movement.reason || '—'}</td></tr>)}</tbody></table>{movements.length === 0 && <EmptyState title="Sin movimientos todavía" text="Las ventas y ajustes de existencias quedarán registrados aquí." />}</div>}
+    {showImport && <ProductImport products={data.products} onClose={() => setShowImport(false)} onImport={onImportProducts} />}
   </section>
 }
 

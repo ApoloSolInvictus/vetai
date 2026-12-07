@@ -46,13 +46,14 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   } catch (error) {
     return respond(response, 503, { error: 'Vercel no pudo cargar Firebase Admin en esta función.', code: safeErrorCode(error) })
   }
-  let uid: string | null
+  let identity: import('../../server/firebase-admin.js').FirebaseRequestIdentity | null
   try {
-    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
+    identity = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
-    return respond(response, 503, { error: 'Firebase Admin no está configurado. Revisa las variables privadas FIREBASE_ADMIN_* de Vercel.' })
+    return respond(response, 503, { error: 'La conexión segura entre Vercel y Firebase no está configurada. Revisa Workload Identity Federation en la guía de despliegue.' })
   }
-  if (!uid) return respond(response, 401, { error: 'Inicia sesión para administrar la conexión de Hacienda.' })
+  if (!identity) return respond(response, 401, { error: 'Inicia sesión para administrar la conexión de Hacienda.' })
+  const { uid } = identity
 
   try {
     const db = admin.getAdminFirestore()

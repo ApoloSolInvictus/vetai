@@ -48,13 +48,14 @@ export default async function handler(request: ApiRequest, response: ApiResponse
   } catch (error) {
     return responseJson(response, 503, { error: 'Vercel no pudo cargar Firebase Admin en esta función.', code: safeErrorCode(error) })
   }
-  let uid: string | null
+  let identity: import('../server/firebase-admin.js').FirebaseRequestIdentity | null
   try {
-    uid = await admin.verifyFirebaseRequest(request.headers.authorization)
+    identity = await admin.verifyFirebaseRequest(request.headers.authorization)
   } catch {
-    return responseJson(response, 503, { error: 'Firebase Admin no está configurado. Revisa las variables privadas FIREBASE_ADMIN_* de Vercel.' })
+    return responseJson(response, 503, { error: 'La conexión segura entre Vercel y Firebase no está configurada. Revisa Workload Identity Federation en la guía de despliegue.' })
   }
-  if (!uid) return responseJson(response, 401, { error: 'Inicia sesión para administrar clínicas.' })
+  if (!identity) return responseJson(response, 401, { error: 'Inicia sesión para administrar clínicas.' })
+  const { uid, email: callerEmail, displayName: callerName } = identity
 
   try {
     const db = admin.getAdminFirestore()
@@ -62,8 +63,13 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       const url = new URL(request.url || '/', 'https://openvet.local')
       const clinicId = url.searchParams.get('clinicId')
       if (!clinicId) {
-        const index = await db.collection('users').doc(uid).collection('clinics').get()
-        return responseJson(response, 200, { memberships: index.docs.map((item) => ({ clinicId: item.id, ...item.data() })) })
+        const userRef = db.collection('users').doc(uid)
+        const [index, account] = await Promise.all([userRef.collection('clinics').get(), userRef.get()])
+        return responseJson(response, 200, {
+          memberships: index.docs.map((item) => ({ clinicId: item.id, ...item.data() })),
+          accountType: account.data()?.accountType === 'client' ? 'client' : account.exists ? 'clinic' : null,
+          displayName: account.data()?.displayName || callerName,
+        })
       }
       if (!validDocumentId(clinicId)) return responseJson(response, 400, { error: 'La clínica seleccionada no es válida.' })
 
@@ -84,11 +90,16 @@ export default async function handler(request: ApiRequest, response: ApiResponse
 
     const body = getBody(request)
     const action = body.action
-    const { getAuth } = await import('firebase-admin/auth')
-    const callerRecord = await getAuth(admin.getAdminApp()).getUser(uid)
-    const callerName = callerRecord.displayName || callerRecord.email?.split('@')[0] || 'Usuario Open Vet'
-    const callerEmail = callerRecord.email || ''
     const callerMember = (clinicId: string) => db.doc(`clinics/${clinicId}/members/${uid}`)
+
+    if (action === 'createClient') {
+      const displayName = cleanClinicName(body.displayName || callerName)
+      const userRef = db.collection('users').doc(uid)
+      const index = await userRef.collection('clinics').limit(1).get()
+      if (!index.empty) return responseJson(response, 409, { error: 'Esta cuenta ya pertenece a una clínica. Cierra sesión o usa otra cuenta para registrarte como cliente.' })
+      await userRef.set({ accountType: 'client', displayName, email: callerEmail, updatedAt: new Date().toISOString() }, { merge: true })
+      return responseJson(response, 201, { accountType: 'client', displayName })
+    }
 
     if (action === 'create') {
       const clinicName = cleanClinicName(body.clinicName)
@@ -105,6 +116,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       const inviteRef = db.doc(`clinicInvites/${codeHash}`)
       const privateRef = db.doc(`clinics/${clinicId}/private/settings`)
       const now = new Date().toISOString()
+      const userRef = db.collection('users').doc(uid)
 
       await db.runTransaction(async (transaction) => {
         const [clinic, member, invite] = await Promise.all([
@@ -115,6 +127,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         transaction.set(clinicRef, { clinicName, ownerUid: uid, createdAt: now, updatedAt: now })
         transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'owner', active: true, joinedAt: now })
         transaction.set(indexRef, { clinicName, role: 'owner', joinedAt: now })
+        transaction.set(userRef, { accountType: 'clinic', displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
         transaction.set(privateRef, { joinCodeHash: codeHash, joinCodeMasked: `${code.slice(0, 7)}••••••••`, updatedAt: now }, { merge: true })
         transaction.set(inviteRef, { clinicId, active: true, createdAt: now })
       })
@@ -136,6 +149,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       const clinicRef = db.collection('clinics').doc(clinicId)
       const memberRef = callerMember(clinicId)
       const indexRef = db.doc(`users/${uid}/clinics/${clinicId}`)
+      const userRef = db.collection('users').doc(uid)
       const now = new Date().toISOString()
       let clinicName = ''
       let role: MemberRole = 'member'
@@ -152,6 +166,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         } else {
           transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'member', active: true, joinedAt: now })
           transaction.set(indexRef, { clinicName, role: 'member', joinedAt: now })
+          transaction.set(userRef, { accountType: 'clinic', displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
         }
       })
 
@@ -205,6 +220,6 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     if (code === 'INVALID_TARGET') return responseJson(response, 400, { error: 'No se puede quitar a la persona propietaria.' })
     if (code === 'CLINIC_ALREADY_EXISTS') return responseJson(response, 409, { error: 'Esta cuenta ya tiene una clínica creada. Inicia sesión en ella o únete con un código de otra clínica.' })
     if (code === 'CLINIC_NOT_FOUND' || code === 'INVITE_REVOKED') return responseJson(response, 404, { error: 'El código de invitación no es válido o la invitación fue revocada.' })
-    return responseJson(response, 503, { error: 'No se pudo completar la operación de clínica. Revisa Firebase Admin y vuelve a intentarlo.' })
+    return responseJson(response, 503, { error: 'No se pudo completar la operación de clínica. Revisa la conexión segura con Firebase y vuelve a intentarlo.' })
   }
 }

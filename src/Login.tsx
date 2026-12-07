@@ -160,16 +160,16 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
       <div className="login-mobile-brand"><span aria-hidden="true">🐾</span><strong>Open Vet</strong></div>
       <span className="login-card-kicker">BIENVENIDO A OPEN VET</span>
       <h2 id="login-title">{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
-      <p className="login-intro">{mode === 'login' ? 'Ingresa a tu espacio de trabajo veterinario.' : 'Crea tu acceso para empezar a trabajar con tu clínica.'}</p>
+      <p className="login-intro">{mode === 'login' ? 'Ingresa con correo y contraseña o con tu cuenta de Google/Gmail.' : 'Regístrate con correo o Google/Gmail. Después eliges perfil de cliente, crear clínica o unirte con invitación.'}</p>
 
       <button className="google-button" type="button" onClick={() => { void signInGoogle() }} disabled={!firebaseReady || busy || resetBusy}>
-        <span className="google-g" aria-hidden="true">G</span>{busy ? 'Conectando con Google…' : mode === 'login' ? 'Continuar con Google' : 'Registrarse con Google'}
+        <span className="google-g" aria-hidden="true">G</span>{busy ? 'Conectando con Google…' : mode === 'login' ? 'Continuar con Google / Gmail' : 'Registrarse con Google / Gmail'}
       </button>
       <div className="login-separator"><span /> <small>o usa tu correo</small> <span /></div>
 
       <form className="login-form" onSubmit={(event) => { void submit(event) }}>
         {mode === 'register' && <label htmlFor="login-name">Nombre completo<input id="login-name" name="displayName" autoComplete="name" maxLength={80} placeholder="Tu nombre" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required disabled={busy || resetBusy} /></label>}
-        <label htmlFor="login-email">Correo electrónico<input id="login-email" name="email" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="nombre@clinica.com" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy || resetBusy} /></label>
+        <label htmlFor="login-email">Correo electrónico<input id="login-email" name="email" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="nombre@gmail.com" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy || resetBusy} /></label>
         <label htmlFor="login-password">Contraseña
           <span className="password-field"><input id="login-password" name="password" type={passwordVisible ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Mínimo 6 caracteres" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required disabled={busy || resetBusy} /><button className="password-toggle" type="button" onClick={() => setPasswordVisible((visible) => !visible)} aria-label={passwordVisible ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={passwordVisible} disabled={busy || resetBusy}>{passwordVisible ? 'Ocultar' : 'Mostrar'}</button></span>
         </label>

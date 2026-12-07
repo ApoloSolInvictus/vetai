@@ -27,22 +27,26 @@ VITE_FIREBASE_APP_ID=
 
 Selecciona **Production**, **Preview** y **Development** según los entornos que vayas a usar. Las variables `VITE_` son públicas dentro del JavaScript del navegador; nunca pongas aquí claves privadas.
 
-## 3. Firebase Admin para las funciones del servidor
+## 3. Identidad segura de Vercel a Google (sin JSON)
 
-Las rutas de Vercel verifican el token de Firebase Authentication y escriben datos cifrados con el Admin SDK.
+Las rutas autenticadas de Vercel usan Firebase Admin solo en el servidor para verificar sesiones y administrar clínicas, membresías y credenciales privadas. En producción se recomienda Vercel OIDC con Google Workload Identity Federation: el servidor recibe credenciales temporales, así que no se descarga ni almacena una clave JSON permanente. Esta configuración no cambia las reglas de Firestore.
 
-1. En Google Cloud Console, crea una cuenta de servicio para el mismo proyecto Firebase y asígnale el rol mínimo necesario para Firestore, por ejemplo **Cloud Datastore User**. Usa una cuenta dedicada a Open Vet.
-2. Crea una clave JSON para esa cuenta. No la subas al repo, no la pegues en el chat y no la guardes en una variable `VITE_`.
-3. Añade estas variables privadas en Vercel:
+1. Sigue [la guía oficial de Vercel para Google Cloud](https://vercel.com/docs/oidc/gcp) y crea un Workload Identity Pool y un proveedor OIDC para tu cuenta/proyecto de Vercel. Usa el emisor del equipo o el emisor global que indique esa guía.
+2. Mapea `google.subject` a `assertion.sub`. Configura la audiencia predeterminada y restringe la identidad autorizada al proyecto y entorno de producción de Open Vet; no permitas cualquier proyecto de Vercel.
+3. Crea una cuenta de servicio dedicada para Open Vet. Dale acceso de Firestore con el rol **Cloud Datastore User**. En esa cuenta de servicio, permite que el principal federado exacto de Open Vet use **Workload Identity User**. No crees ni descargues una clave privada.
+4. En Vercel → **Project → Settings → Environment Variables**, agrega estas variables para Production. `GCP_AUDIENCE` debe ser la audiencia predeterminada que muestra el proveedor; su formato es el que aparece como ejemplo:
 
 ```dotenv
-FIREBASE_ADMIN_PROJECT_ID=
-FIREBASE_ADMIN_CLIENT_EMAIL=
-FIREBASE_ADMIN_PRIVATE_KEY=
+GCP_PROJECT_ID=openvet-52bbb
+GCP_PROJECT_NUMBER=649573859804
+GCP_SERVICE_ACCOUNT_EMAIL=
+GCP_WORKLOAD_IDENTITY_POOL_ID=
+GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID=
+GCP_AUDIENCE=https://iam.googleapis.com/projects/649573859804/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID
 CREDENTIAL_ENCRYPTION_KEY=
 ```
 
-Completa `PROJECT_ID`, `client_email` y `private_key` con esos campos del JSON de cuenta de servicio. Para `FIREBASE_ADMIN_PRIVATE_KEY`, pega la clave completa incluyendo `-----BEGIN PRIVATE KEY-----` y `-----END PRIVATE KEY-----`; Vercel admite saltos de línea. La aplicación también normaliza los saltos `\\n` escapados.
+Completa el correo de la cuenta de servicio y los IDs de pool/proveedor con los valores de Google Cloud. Sustituye `POOL_ID` y `PROVIDER_ID` en la audiencia. `GCP_PROJECT_NUMBER` coincide con el número incluido en el App ID web registrado para este proyecto.
 
 Genera `CREDENTIAL_ENCRYPTION_KEY` localmente como una clave hexadecimal aleatoria de 32 bytes:
 
@@ -50,22 +54,24 @@ Genera `CREDENTIAL_ENCRYPTION_KEY` localmente como una clave hexadecimal aleator
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Pega el resultado como valor secreto de Vercel. Guárdalo también en un gestor seguro: si se pierde o cambia, los datos cifrados con la clave anterior no podrán descifrarse. No compartas ni publiques ninguna de estas cuatro variables.
+Pega el resultado como valor secreto de Vercel. Guárdalo también en un gestor seguro: si se pierde o cambia, los datos cifrados con la clave anterior no podrán descifrarse. No publiques esta clave.
+
+Las variables heredadas `FIREBASE_ADMIN_CLIENT_EMAIL` y `FIREBASE_ADMIN_PRIVATE_KEY` solo se mantienen como alternativa para desarrollo local o instalaciones antiguas. No son necesarias en Vercel cuando Workload Identity está completo. No pongas credenciales del servidor en nombres que empiecen con `VITE_`.
 
 ## 4. Configurar Vercel
 
 1. Importa `ApoloSolInvictus/vetai` desde GitHub.
 2. Usa **Vite**, `npm install`, `npm run build` y `dist` como directorio de salida. El proyecto fija Node.js `22.x` por los requisitos del SDK de Hacienda.
-3. Carga las cuatro variables públicas de Firebase y las cuatro variables privadas del servidor de las secciones anteriores.
+3. Carga las cuatro variables públicas de Firebase y las variables privadas de Workload Identity y cifrado descritas arriba.
 4. Selecciona los entornos correspondientes y despliega o haz **Redeploy** después de cambiar variables.
 
-La carpeta `api/` contiene funciones Node de Vercel; la ruta de Configuración de Open Vet las usa para validar y guardar la conexión tributaria. `npm run dev` inicia solo Vite; para probar funciones Vercel en local se requiere Vercel CLI y `vercel dev` con sus variables privadas configuradas localmente.
+La carpeta `api/` contiene funciones Node de Vercel. Las funciones de clínicas y Hacienda autentican con Firebase; las credenciales de Hacienda se cifran en el servidor. `npm run dev` inicia solo Vite; para probar funciones Vercel localmente se requiere Vercel CLI y `vercel dev` con su identidad/credenciales disponibles.
 
 ## 5. Clínicas compartidas y datos
 
-Al iniciar sesión, si la cuenta no tiene clínica, puede crear una o unirse con un código de invitación que genera la persona propietaria. El código se puede usar por varias cuentas hasta que se renueve; al renovarlo, el anterior se revoca. Compártelo solo con el equipo autorizado. La persona propietaria puede ver la lista de miembros, renovar la invitación y retirar accesos desde **Configuración → Acceso compartido**. Los demás miembros pueden trabajar con los datos clínicos compartidos, pero no administrar miembros ni credenciales de Hacienda.
+Con Firebase Authentication puedes registrarte o iniciar sesión con correo/contraseña o Google (incluidas cuentas Gmail). Al completar el acceso, elige **Cliente**, **Crear clínica** o **Unirme con código**. Sin invitación, el registro comienza como cuenta de cliente y no da acceso a historiales de clínica. Las invitaciones son para el equipo autorizado; la persona propietaria puede renovarlas y retirar miembros desde **Configuración → Acceso compartido**.
 
-Los registros se sincronizan bajo `clinics/{clinicId}/{colección}/{registro}`. Las membresías se guardan en Firestore y solo las funciones autenticadas del servidor pueden crearlas o modificarlas. Las reglas que acabas de desplegar en Firebase deben sustituirse por la versión actual de [firestore.rules](../firestore.rules) y publicarse para activar el aislamiento por membresía; publicar reglas no requiere redeploy de Vercel. Los cambios de la app sí requieren un nuevo despliegue de Vercel.
+Los registros se sincronizan bajo `clinics/{clinicId}/{colección}/{registro}`. Las membresías, perfiles de cliente, invitaciones y credenciales privadas se gestionan mediante funciones autenticadas del servidor; las reglas de Firestore mantienen bloqueado el acceso directo a esos documentos. En este plan no hace falta volver a publicar las reglas. Los cambios de la app o de variables sí requieren un nuevo despliegue de Vercel.
 
 Las cuentas que ya tenían datos mantienen su espacio anterior: para compartirlo, la cuenta propietaria crea la clínica con el mismo UID interno y conserva los registros en esa ruta. Si otra cuenta ya tenía un espacio propio antes de unirse a otra clínica, esos datos antiguos no se fusionan automáticamente; consérvalos o expórtalos antes de cambiar de espacio. Cuentas nuevas empiezan vacías y las muestras siguen exclusivas del modo demo.
 
