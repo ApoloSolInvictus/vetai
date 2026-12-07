@@ -46,7 +46,7 @@ GCP_AUDIENCE=https://iam.googleapis.com/projects/649573859804/locations/global/w
 CREDENTIAL_ENCRYPTION_KEY=
 ```
 
-Completa el correo de la cuenta de servicio y los IDs de pool/proveedor con los valores de Google Cloud. Sustituye `POOL_ID` y `PROVIDER_ID` en la audiencia. `GCP_PROJECT_NUMBER` coincide con el número incluido en el App ID web registrado para este proyecto.
+Completa el correo de la cuenta de servicio y los IDs de pool/proveedor con los valores de Google Cloud. Sustituye `POOL_ID` y `PROVIDER_ID` en `GCP_AUDIENCE`; conserva el formato URL `https://iam.googleapis.com/...` que muestra el proveedor para el token OIDC de Vercel. El servidor construye por separado el nombre de recurso `//iam.googleapis.com/...` que Google STS exige al intercambiar ese token. `GCP_PROJECT_NUMBER` coincide con el número incluido en el App ID web registrado para este proyecto.
 
 Genera `CREDENTIAL_ENCRYPTION_KEY` localmente como una clave hexadecimal aleatoria de 32 bytes:
 
