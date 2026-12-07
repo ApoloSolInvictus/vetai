@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-El botón de modo demo carga información de ejemplo en el navegador. Las cuentas autenticadas pueden entrar con correo/contraseña o Google (Gmail). Al completar el acceso pueden elegir perfil de cliente, crear una clínica o unirse con invitación; el perfil de cliente no accede a historiales clínicos. Los datos de clínica se comparten solo con miembros activos. El inventario acepta cargas CSV, `.xlsx` y `.xls` con vista previa, validación de filas y control de SKU duplicados. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
+El botón de modo demo carga información de ejemplo en el navegador. Antes de entrar o crear una cuenta con correo/contraseña o Google (Gmail), se elige la ruta de cliente, clínica/administrador o invitación. El acceso de cliente queda separado y no consulta el backend de clínicas; el acceso y la creación de clínicas requieren membresía autorizada y la conexión segura de Vercel a Firebase. Los datos de clínica se comparten solo con miembros activos. El inventario acepta cargas CSV, `.xlsx` y `.xls` con vista previa, validación de filas y control de SKU duplicados. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
 
 ## Facturación para Costa Rica
 

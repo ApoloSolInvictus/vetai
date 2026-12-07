@@ -10,6 +10,11 @@ import {
 import { firebaseAuth, firebaseReady } from './firebase'
 
 export const pendingClinicInviteKey = 'openvet-pending-clinic-invite'
+export const pendingAccountPathKey = 'openvet-pending-account-path'
+export type AccountPath = 'client' | 'clinic' | 'join'
+export const accountPathStorageKey = (uid: string) => `openvet-account-path-${uid}`
+
+export const isAccountPath = (value: string | null): value is AccountPath => value === 'client' || value === 'clinic' || value === 'join'
 
 type LoginProps = { onDemo: (clinic: string) => void; initialClinic: string }
 type Mode = 'login' | 'register'
@@ -37,18 +42,22 @@ const friendlyError = (error: unknown) => {
   return errors[code] ?? 'No se pudo completar el acceso. Inténtalo de nuevo o contacta al administrador de tu clínica.'
 }
 
-const stageInviteCode = (code: string) => {
+const stageAccountPath = (path: AccountPath, code: string) => {
   try {
+    sessionStorage.setItem(pendingAccountPathKey, path)
     const normalized = code.trim().toUpperCase()
-    if (normalized) sessionStorage.setItem(pendingClinicInviteKey, normalized)
+    if (path === 'join' && normalized) sessionStorage.setItem(pendingClinicInviteKey, normalized)
     else sessionStorage.removeItem(pendingClinicInviteKey)
   } catch {
     // Authentication should still work if browser storage is unavailable.
   }
 }
 
-const clearStagedInviteCode = () => {
-  try { sessionStorage.removeItem(pendingClinicInviteKey) } catch { /* Nothing else depends on browser storage. */ }
+const clearStagedAccountPath = () => {
+  try {
+    sessionStorage.removeItem(pendingClinicInviteKey)
+    sessionStorage.removeItem(pendingAccountPathKey)
+  } catch { /* Nothing else depends on browser storage. */ }
 }
 
 export default function Login({ onDemo, initialClinic }: LoginProps) {
@@ -62,6 +71,12 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [accountPath, setAccountPath] = useState<AccountPath>(() => {
+    try {
+      const saved = localStorage.getItem('openvet-last-account-path')
+      return isAccountPath(saved) ? saved : 'client'
+    } catch { return 'client' }
+  })
   const [inviteCode, setInviteCode] = useState('')
   const demoClinic = initialClinic || 'Clínica Open Vet'
 
@@ -74,13 +89,17 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
       setError('Las contraseñas no coinciden. Revísalas e inténtalo de nuevo.')
       return
     }
+    if (accountPath === 'join' && !inviteCode.trim()) {
+      setError('Escribe el código de invitación de tu clínica antes de continuar.')
+      return
+    }
     if (!firebaseAuth || !firebaseReady) {
       setError('El acceso con Firebase no está configurado. Puedes entrar al demo mientras se completa la configuración.')
       return
     }
 
     setBusy(true)
-    stageInviteCode(inviteCode)
+    stageAccountPath(accountPath, inviteCode)
     try {
       if (mode === 'register') {
         const result = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password)
@@ -89,7 +108,7 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
         await signInWithEmailAndPassword(firebaseAuth, email.trim(), password)
       }
     } catch (authError) {
-      clearStagedInviteCode()
+      clearStagedAccountPath()
       setError(friendlyError(authError))
     } finally {
       setBusy(false)
@@ -99,19 +118,23 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
   const signInGoogle = async () => {
     setError('')
     setMessage('')
+    if (accountPath === 'join' && !inviteCode.trim()) {
+      setError('Escribe el código de invitación de tu clínica antes de continuar.')
+      return
+    }
     if (!firebaseAuth || !firebaseReady) {
       setError('El acceso con Firebase no está configurado. Puedes entrar al demo mientras se completa la configuración.')
       return
     }
 
     setBusy(true)
-    stageInviteCode(inviteCode)
+    stageAccountPath(accountPath, inviteCode)
     try {
       const provider = new GoogleAuthProvider()
       provider.setCustomParameters({ prompt: 'select_account' })
       await signInWithPopup(firebaseAuth, provider)
     } catch (authError) {
-      clearStagedInviteCode()
+      clearStagedAccountPath()
       setError(friendlyError(authError))
     } finally {
       setBusy(false)
@@ -160,7 +183,21 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
       <div className="login-mobile-brand"><span aria-hidden="true">🐾</span><strong>Open Vet</strong></div>
       <span className="login-card-kicker">BIENVENIDO A OPEN VET</span>
       <h2 id="login-title">{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
-      <p className="login-intro">{mode === 'login' ? 'Ingresa con correo y contraseña o con tu cuenta de Google/Gmail.' : 'Regístrate con correo o Google/Gmail. Después eliges perfil de cliente, crear clínica o unirte con invitación.'}</p>
+      <p className="login-intro">Primero elige tu tipo de acceso. Después puedes entrar o crear tu cuenta con correo o Google/Gmail.</p>
+
+      <div className="login-path-options" role="radiogroup" aria-label="Elige la ruta de acceso">
+        <button className={`login-path-option${accountPath === 'client' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'client'} onClick={() => { setAccountPath('client'); setError(''); try { localStorage.setItem('openvet-last-account-path', 'client') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
+          <strong>Cliente</strong><span>Cuenta personal, separada del espacio de la clínica.</span>
+        </button>
+        <button className={`login-path-option${accountPath === 'clinic' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'clinic'} onClick={() => { setAccountPath('clinic'); setError(''); setInviteCode(''); try { localStorage.setItem('openvet-last-account-path', 'clinic') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
+          <strong>Clínica / administrador</strong><span>Crear o administrar el espacio de una clínica.</span>
+        </button>
+        <button className={`login-path-option${accountPath === 'join' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'join'} onClick={() => { setAccountPath('join'); setError(''); try { localStorage.setItem('openvet-last-account-path', 'join') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
+          <strong>Unirme con invitación</strong><span>Entrar al equipo con el código privado de la clínica.</span>
+        </button>
+      </div>
+
+      {accountPath === 'join' && <label className="login-path-invite">Código de invitación<input name="inviteCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={35} placeholder="OV-…" value={inviteCode} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} disabled={busy || resetBusy} required /></label>}
 
       <button className="google-button" type="button" onClick={() => { void signInGoogle() }} disabled={!firebaseReady || busy || resetBusy}>
         <span className="google-g" aria-hidden="true">G</span>{busy ? 'Conectando con Google…' : mode === 'login' ? 'Continuar con Google / Gmail' : 'Registrarse con Google / Gmail'}
@@ -174,11 +211,6 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
           <span className="password-field"><input id="login-password" name="password" type={passwordVisible ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Mínimo 6 caracteres" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required disabled={busy || resetBusy} /><button className="password-toggle" type="button" onClick={() => setPasswordVisible((visible) => !visible)} aria-label={passwordVisible ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={passwordVisible} disabled={busy || resetBusy}>{passwordVisible ? 'Ocultar' : 'Mostrar'}</button></span>
         </label>
         {mode === 'register' && <label htmlFor="login-confirm-password">Confirma tu contraseña<input id="login-confirm-password" name="confirmPassword" type={passwordVisible ? 'text' : 'password'} autoComplete="new-password" placeholder="Escribe la contraseña otra vez" minLength={6} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required disabled={busy || resetBusy} /></label>}
-        <label htmlFor="login-invite-code"><span className="login-label-title">Código de invitación de clínica <span className="login-optional">Opcional</span></span>
-          <input id="login-invite-code" name="inviteCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={35} placeholder="OV-…" value={inviteCode} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} disabled={busy || resetBusy} />
-          <small className="login-field-hint">Si tu equipo te invitó, pégalo aquí. Se validará después de iniciar sesión.</small>
-        </label>
-
         {mode === 'login' && <button className="forgot-link" type="button" onClick={() => { void resetPassword() }} disabled={busy || resetBusy}>{resetBusy ? 'Enviando enlace…' : '¿Olvidaste tu contraseña?'}</button>}
         {error && <div className="login-message login-error" role="alert">{error}</div>}
         {message && <div className="login-message login-success" role="status">{message}</div>}
@@ -187,9 +219,23 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
 
       <div className="login-switch">{mode === 'login' ? '¿Primera vez en Open Vet?' : '¿Ya tienes una cuenta?'} <button type="button" onClick={switchMode} disabled={busy || resetBusy}>{mode === 'login' ? 'Crea tu cuenta' : 'Inicia sesión'}</button></div>
       <div className="login-demo-divider"><span /> <small>¿Solo quieres conocer la app?</small> <span /></div>
-      <button className="demo-login" type="button" onClick={() => { clearStagedInviteCode(); onDemo(demoClinic) }}>Entrar al modo de demostración</button>
+      <button className="demo-login" type="button" onClick={() => { clearStagedAccountPath(); onDemo(demoClinic) }}>Entrar al modo de demostración</button>
       {!firebaseReady && <div className="firebase-hint"><span aria-hidden="true">ⓘ</span><p>El acceso con correo y Google aún no está configurado. El demo funciona sin iniciar sesión.</p></div>}
-      <div className="login-terms">El acceso a los datos de una clínica requiere una cuenta autorizada o un código de invitación válido.</div>
+      <div className="login-terms">La ruta de clínica requiere autorización; los clientes no acceden a historiales ni operaciones clínicas.</div>
     </div><span className="login-support">¿Necesitas ayuda? <a href="mailto:soporte@vetai.app">Contacta soporte</a></span></section>
   </main>
+}
+
+export function AccountPathPrompt({ onSelect }: { onSelect: (path: AccountPath) => void }) {
+  return <main className="clinic-access-page"><section className="clinic-access-card">
+    <div className="clinic-access-brand"><span>🐾</span><strong>Open Vet</strong></div>
+    <span className="eyebrow">SESIÓN YA INICIADA</span>
+    <h1>¿A qué espacio quieres entrar?</h1>
+    <p>Elige la ruta para esta sesión. En los siguientes accesos podrás elegirla antes de iniciar sesión.</p>
+    <div className="login-path-options">
+      <button className="login-path-option" type="button" onClick={() => onSelect('client')}><strong>Cliente</strong><span>Cuenta personal, separada del espacio de la clínica.</span></button>
+      <button className="login-path-option" type="button" onClick={() => onSelect('clinic')}><strong>Clínica / administrador</strong><span>Crear o administrar el espacio de una clínica.</span></button>
+      <button className="login-path-option" type="button" onClick={() => onSelect('join')}><strong>Unirme con invitación</strong><span>Entrar al equipo con el código privado de la clínica.</span></button>
+    </div>
+  </section></main>
 }

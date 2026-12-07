@@ -1,22 +1,23 @@
 import { useState, type FormEvent } from 'react'
 import type { User } from 'firebase/auth'
 import { readApiJson } from './api'
+import type { AccountPath } from './Login'
 
 export type ClinicRole = 'owner' | 'member'
 export type ClinicMembership = { clinicId: string; clinicName: string; role: ClinicRole }
 
 type ClinicAccessProps = {
   user: User
+  initialMode: Extract<AccountPath, 'clinic' | 'join'>
   initialClinicName: string
   initialInviteCode?: string
   initialError?: string
   onConnected: (membership: ClinicMembership, inviteCode?: string) => void
-  onClientRegistered: (displayName: string) => void
   onLogout: () => void | Promise<void>
 }
 
-export default function ClinicAccess({ user, initialClinicName, initialInviteCode = '', initialError = '', onConnected, onClientRegistered, onLogout }: ClinicAccessProps) {
-  const [mode, setMode] = useState<'create' | 'join' | 'client'>(initialInviteCode ? 'join' : 'client')
+export default function ClinicAccess({ user, initialMode, initialClinicName, initialInviteCode = '', initialError = '', onConnected, onLogout }: ClinicAccessProps) {
+  const [mode] = useState<Extract<AccountPath, 'clinic' | 'join'>>(initialMode)
   const [clinicName, setClinicName] = useState(initialClinicName)
   const [joinCode, setJoinCode] = useState(initialInviteCode)
   const [busy, setBusy] = useState(false)
@@ -28,21 +29,10 @@ export default function ClinicAccess({ user, initialClinicName, initialInviteCod
     setError('')
     try {
       const token = await user.getIdToken()
-      if (mode === 'client') {
-        const response = await fetch('/api/clinics', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'createClient', displayName: user.displayName || user.email?.split('@')[0] || 'Cliente Open Vet' }),
-        })
-        const payload = await readApiJson<{ accountType?: string; displayName?: string }>(response)
-        if (payload.accountType !== 'client') throw new Error('No se pudo crear el perfil de cliente.')
-        onClientRegistered(payload.displayName || user.displayName || 'Cliente Open Vet')
-        return
-      }
       const response = await fetch('/api/clinics', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'create'
+        body: JSON.stringify(mode === 'clinic'
           ? { action: 'create', clinicName }
           : { action: 'join', joinCode }),
       })
@@ -60,17 +50,15 @@ export default function ClinicAccess({ user, initialClinicName, initialInviteCod
     <section className="clinic-access-card">
       <div className="clinic-access-brand"><span>🐾</span><strong>Open Vet</strong></div>
       <span className="eyebrow">CUENTA {user.email ? `· ${user.email}` : ''}</span>
-      <h1>¿Qué tipo de cuenta quieres crear?</h1>
-      <p>Elige cómo usarás Open Vet: crea una cuenta de cliente, crea una clínica como administrador o únete a una clínica con invitación.</p>
-      <div className="clinic-access-tabs"><button type="button" className={mode === 'client' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('client'); setError('') }}>Crear cliente</button><button type="button" className={mode === 'create' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('create'); setError('') }}>Crear clínica (admin)</button><button type="button" className={mode === 'join' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('join'); setError('') }}>Unirme con código</button></div>
+      <h1>{mode === 'clinic' ? 'Configura tu clínica' : 'Únete a una clínica'}</h1>
+      <p>{mode === 'clinic' ? 'Tu ruta es clínica / administración. Indica el nombre del espacio que vas a administrar.' : 'Tu ruta es para el equipo de una clínica. Ingresa el código privado de invitación para unirte.'}</p>
       <form className="clinic-access-form" onSubmit={(event) => { void submit(event) }}>
-        {mode === 'create'
+        {mode === 'clinic'
           ? <><label className="form-field">Nombre de la clínica<input value={clinicName} onChange={(event) => setClinicName(event.target.value)} minLength={2} maxLength={80} required placeholder="Ej. Clínica Veterinaria Central" /></label><div className="clinic-access-note">Al crearla, tu cuenta será propietaria y administradora. Luego podrás invitar al equipo desde Configuración → Acceso compartido.</div></>
-          : mode === 'join' ? <label className="form-field">Código de invitación<input value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} minLength={35} maxLength={35} required autoCapitalize="characters" autoComplete="off" placeholder="OV- seguido del código" /></label>
-            : <div className="clinic-access-note">Tu acceso de cliente queda separado de las fichas y operaciones internas de cualquier clínica. La clínica podrá vincularte más adelante.</div>}
+          : <label className="form-field">Código de invitación<input value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} minLength={35} maxLength={35} required autoCapitalize="characters" autoComplete="off" placeholder="OV- seguido del código" /></label>}
         {mode === 'join' && <div className="clinic-access-note">Pídele el código a la persona propietaria de la clínica. Es una invitación privada; quien lo tenga podrá unirse hasta que la clínica lo renueve.</div>}
         {error && <div className="login-message login-error" role="alert">{error}</div>}
-        <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Conectando…' : mode === 'create' ? 'Crear clínica y generar invitación' : mode === 'join' ? 'Unirme a la clínica' : 'Crear cuenta de cliente'}<span>→</span></button>
+        <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Conectando…' : mode === 'clinic' ? 'Crear clínica y generar invitación' : 'Unirme a la clínica'}<span>→</span></button>
       </form>
       <button className="clinic-access-logout" onClick={() => { void onLogout() }}>Cerrar sesión</button>
     </section>

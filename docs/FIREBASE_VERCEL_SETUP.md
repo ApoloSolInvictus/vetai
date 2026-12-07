@@ -69,7 +69,7 @@ La carpeta `api/` contiene funciones Node de Vercel. Las funciones de clínicas 
 
 ## 5. Clínicas compartidas y datos
 
-Con Firebase Authentication puedes registrarte o iniciar sesión con correo/contraseña o Google (incluidas cuentas Gmail). Al completar el acceso, elige **Cliente**, **Crear clínica** o **Unirme con código**. Sin invitación, el registro comienza como cuenta de cliente y no da acceso a historiales de clínica. Las invitaciones son para el equipo autorizado; la persona propietaria puede renovarlas y retirar miembros desde **Configuración → Acceso compartido**.
+Con Firebase Authentication puedes registrarte o iniciar sesión con correo/contraseña o Google (incluidas cuentas Gmail). Antes de autenticarte, elige **Cliente**, **Clínica / administrador** o **Unirme con invitación**. La ruta de cliente no llama a las funciones privadas de clínicas y no accede a historiales. Las rutas de clínica validan membresías por medio del servidor y requieren que Workload Identity Federation esté configurado. Las invitaciones son para el equipo autorizado; la persona propietaria puede renovarlas y retirar miembros desde **Configuración → Acceso compartido**.
 
 Los registros se sincronizan bajo `clinics/{clinicId}/{colección}/{registro}`. Las membresías, perfiles de cliente, invitaciones y credenciales privadas se gestionan mediante funciones autenticadas del servidor; las reglas de Firestore mantienen bloqueado el acceso directo a esos documentos. En este plan no hace falta volver a publicar las reglas. Los cambios de la app o de variables sí requieren un nuevo despliegue de Vercel.
 

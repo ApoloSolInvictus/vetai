@@ -533,6 +533,16 @@ td:last-child, th:last-child { padding-right: 17px; }
 .login-card-kicker { color: #528467; font-size: 11px; letter-spacing: 1.4px; font-weight: 700; }
 .login-card h2 { margin: 11px 0 7px; color: #2a4036; font: 700 32px Manrope, 'Segoe UI', sans-serif; letter-spacing: -.8px; }
 .login-intro { margin: 0 0 25px; color: #74847b; font-size: 14px; line-height: 1.55; }
+.login-path-options { display: grid; gap: 8px; margin: 0 0 17px; }
+.login-path-option { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 11px 13px; text-align: left; border: 1px solid #dfe8e3; border-radius: 9px; background: #fff; color: #405349; transition: background .15s, border-color .15s, box-shadow .15s; }
+.login-path-option:hover { border-color: #b9d2c2; background: #f8fbf9; }
+.login-path-option-active { border-color: #69a987; background: #f1f8f3; box-shadow: 0 0 0 2px rgba(71,150,105,.1); }
+.login-path-option strong { font-size: 13px; font-weight: 700; }
+.login-path-option span { color: #78877e; font-size: 11px; font-weight: 400; line-height: 1.4; }
+.login-path-invite { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; color: #43594d; font-size: 13px; font-weight: 650; }
+.login-path-invite input { min-height: 47px; padding: 0 13px; border: 1px solid #d9e4dd; border-radius: 9px; background: #fff; color: #30483a; font-size: 14px; }
+.login-path-invite input:focus { border-color: #69a987; outline: 3px solid rgba(71,150,105,.14); }
+.login-path-invite input::placeholder { color: #9ba9a0; }
 .google-button { width: 100%; min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 11px; border: 1px solid #dfe8e3; border-radius: 10px; background: white; color: #405349; font-size: 14px; font-weight: 700; transition: background .15s, border-color .15s, transform .15s; }
 .google-button:hover:not(:disabled) { background: #f8fbf9; border-color: #b9d2c2; transform: translateY(-1px); }
 .google-button:disabled { color: #9da9a2; background: #fbfcfb; cursor: not-allowed; }

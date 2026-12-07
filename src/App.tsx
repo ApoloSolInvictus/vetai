@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { dateOffset, emptyData, initialData, loadData, removeDemoSamples, storageKey } from './data'
 import { hasClinicRecords, readClinicData, syncClinicData } from './firestoreData'
 import AssistantChat from './AssistantChat'
-import Login, { pendingClinicInviteKey } from './Login'
+import Login, { AccountPathPrompt, accountPathStorageKey, isAccountPath, pendingAccountPathKey, pendingClinicInviteKey, type AccountPath } from './Login'
 import ClinicAccess, { type ClinicMembership } from './ClinicAccess'
 import ClinicTeam from './ClinicTeam'
 import ProductImport from './ProductImport'
@@ -259,7 +259,7 @@ export default function App() {
   const [activeClinic, setActiveClinic] = useState(() => localStorage.getItem('vetai-active-clinic') ?? '')
   const [authLoading, setAuthLoading] = useState(Boolean(firebaseReady))
   const [memberships, setMemberships] = useState<ClinicMembership[]>([])
-  const [accountType, setAccountType] = useState<'clinic' | 'client' | null>(null)
+  const [accountPath, setAccountPath] = useState<AccountPath | null>(null)
   const [accountDisplayName, setAccountDisplayName] = useState('')
   const [membershipLoading, setMembershipLoading] = useState(Boolean(firebaseReady))
   const [membershipError, setMembershipError] = useState('')
@@ -278,9 +278,19 @@ export default function App() {
     return onAuthStateChanged(firebaseAuth, (user) => {
       setFirebaseUser(user)
       if (user) setDemoMode(false)
-      if (!user) {
+      if (user) {
+        let selectedPath: AccountPath | null = null
+        try {
+          const stagedPath = sessionStorage.getItem(pendingAccountPathKey)
+          const savedPath = localStorage.getItem(accountPathStorageKey(user.uid))
+          selectedPath = isAccountPath(stagedPath) ? stagedPath : isAccountPath(savedPath) ? savedPath : null
+          sessionStorage.removeItem(pendingAccountPathKey)
+          if (selectedPath) localStorage.setItem(accountPathStorageKey(user.uid), selectedPath)
+        } catch { /* Ask the user to choose a route if browser storage is unavailable. */ }
+        setAccountPath(selectedPath)
+      } else {
+        setAccountPath(null)
         setMemberships([])
-        setAccountType(null)
         setAccountDisplayName('')
         setMembershipError('')
         setActiveClinicId('')
@@ -293,7 +303,15 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!firebaseUser || !accountPath) {
+      setMembershipLoading(false)
+      return
+    }
+    if (accountPath === 'client') {
+      setMemberships([])
+      setAccountDisplayName(firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Cliente Open Vet')
+      setMembershipError('')
+      setActiveClinicId('')
       setMembershipLoading(false)
       return
     }
@@ -306,7 +324,9 @@ export default function App() {
         let joinedMembership: ClinicMembership | null = null
         let inviteError = ''
         let inviteCode = ''
-        try { inviteCode = sessionStorage.getItem(pendingClinicInviteKey)?.trim() ?? '' } catch { /* Continue without a prefilled invitation. */ }
+        if (accountPath === 'join') {
+          try { inviteCode = sessionStorage.getItem(pendingClinicInviteKey)?.trim() ?? '' } catch { /* Continue without a prefilled invitation. */ }
+        }
 
         if (inviteCode) {
           try {
@@ -329,14 +349,13 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         })
-        const payload = await readApiJson<{ memberships?: ClinicMembership[]; accountType?: 'clinic' | 'client' | null; displayName?: string }>(response)
+        const payload = await readApiJson<{ memberships?: ClinicMembership[]; displayName?: string }>(response)
         if (cancelled) return
         const nextMemberships = payload.memberships || []
         if (joinedMembership && !nextMemberships.some((membership) => membership.clinicId === joinedMembership?.clinicId)) {
           nextMemberships.push(joinedMembership)
         }
         setMemberships(nextMemberships)
-        setAccountType(payload.accountType ?? null)
         setAccountDisplayName(payload.displayName || firebaseUser.displayName || '')
         const savedClinicId = localStorage.getItem(`vetai-active-clinic-${firebaseUser.uid}`) || ''
         const selected = (joinedMembership && nextMemberships.find((membership) => membership.clinicId === joinedMembership?.clinicId))
@@ -358,7 +377,7 @@ export default function App() {
     }
     void loadMemberships()
     return () => { cancelled = true }
-  }, [firebaseUser?.uid, membershipRetry])
+  }, [firebaseUser?.uid, accountPath, membershipRetry])
 
   const selectDemoClinic = (clinic: string) => {
     setActiveClinic(clinic)
@@ -382,6 +401,18 @@ export default function App() {
     }
   }
 
+  const selectAccountPath = (path: AccountPath) => {
+    setAccountPath(path)
+    if (firebaseUser) {
+      try {
+        localStorage.setItem(accountPathStorageKey(firebaseUser.uid), path)
+        localStorage.setItem('openvet-last-account-path', path)
+      } catch { /* Selection still applies until reload. */ }
+    }
+    if (path === 'client') setMembershipLoading(false)
+    else setMembershipLoading(true)
+  }
+
   const connectMembership = (membership: ClinicMembership, inviteCode?: string) => {
     if (inviteCode) setPendingInvite({ clinicId: membership.clinicId, code: inviteCode })
     setPendingLoginInviteCode('')
@@ -392,17 +423,13 @@ export default function App() {
     setMembershipRetry((attempt) => attempt + 1)
   }
 
-  const connectClientAccount = (displayName: string) => {
-    setAccountType('client')
-    setAccountDisplayName(displayName)
-  }
-
   if (authLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando Open Vet…</span></div>
   if (!firebaseUser && !demoMode) return <Login initialClinic={activeClinic} onDemo={(clinic) => { selectDemoClinic(clinic); setDemoMode(true) }} />
+  if (firebaseUser && !accountPath) return <AccountPathPrompt onSelect={selectAccountPath} />
   if (firebaseUser && membershipLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Buscando las clínicas de tu cuenta…</span></div>
   if (firebaseUser && membershipError) return <div className="auth-loading"><div className="loading-mark">🐾</div><h2>No se pudo cargar tu acceso</h2><p>{membershipError}</p><div className="cloud-loading-actions"><Button onClick={() => setMembershipRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div></div>
-  if (firebaseUser && memberships.length === 0 && accountType === 'client') return <ClientPortal user={firebaseUser} displayName={accountDisplayName} onLogout={logout} />
-  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onClientRegistered={connectClientAccount} onLogout={logout} />
+  if (firebaseUser && accountPath === 'client') return <ClientPortal user={firebaseUser} displayName={accountDisplayName} onLogout={logout} />
+  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialMode={accountPath === 'join' ? 'join' : 'clinic'} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onLogout={logout} />
   if (!session) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando el espacio de clínica…</span></div>
   return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} initialNotice={loginNotice} onSelectClinic={selectMembership} logout={logout} />
 }
