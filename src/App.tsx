@@ -4,10 +4,12 @@ import { dateOffset, emptyData, initialData, loadData, removeDemoSamples, storag
 import { hasClinicRecords, readClinicData, syncClinicData } from './firestoreData'
 import AssistantChat from './AssistantChat'
 import Login, { AccountPathPrompt, accountPathStorageKey, isAccountPath, pendingAccountPathKey, pendingClinicInviteKey, type AccountPath } from './Login'
-import ClinicAccess, { type ClinicMembership } from './ClinicAccess'
+import ClinicAccess, { type ClinicMembership, type OrganizationType } from './ClinicAccess'
 import ClinicTeam from './ClinicTeam'
 import ProductImport from './ProductImport'
 import ClientPortal from './ClientPortal'
+import StorefrontAdmin from './StorefrontAdmin'
+import StoreOrders from './StoreOrders'
 import { readApiJson } from './api'
 import { firebaseAuth, firebaseReady } from './firebase'
 import type { Appointment, Client, InventoryMovement, Invoice, InvoiceLine, MedicalNote, Patient, Prescription, Product, Section, Service, Vaccine, VetAIData } from './types'
@@ -20,6 +22,8 @@ const navItems: { id: Section; label: string; icon: string; group: string }[] = 
   { id: 'asistente', label: 'Chat veterinario', icon: 'chat', group: 'CLÍNICA' },
   { id: 'vacunas', label: 'Vacunas y controles', icon: 'syringe', group: 'GESTIÓN' },
   { id: 'inventario', label: 'Inventario', icon: 'box', group: 'GESTIÓN' },
+  { id: 'tienda', label: 'Tienda en línea', icon: 'box', group: 'GESTIÓN' },
+  { id: 'pedidos', label: 'Pedidos', icon: 'receipt', group: 'GESTIÓN' },
   { id: 'facturacion', label: 'Facturación', icon: 'receipt', group: 'GESTIÓN' },
   { id: 'reportes', label: 'Reportes', icon: 'chart', group: 'ADMINISTRACIÓN' },
   { id: 'configuracion', label: 'Configuración', icon: 'settings', group: 'ADMINISTRACIÓN' },
@@ -33,6 +37,8 @@ const titles: Record<Section, { title: string; subtitle: string }> = {
   asistente: { title: 'Chat veterinario', subtitle: 'Orientación general para responsables y profesionales.' },
   vacunas: { title: 'Vacunas y controles', subtitle: 'Prevención a tiempo para cada especie.' },
   inventario: { title: 'Inventario', subtitle: 'Medicamentos, vacunas, insumos y productos.' },
+  tienda: { title: 'Tienda en línea', subtitle: 'Publica un catálogo seguro para tus clientes.' },
+  pedidos: { title: 'Pedidos', subtitle: 'Revisa solicitudes de clientes y confirma disponibilidad.' },
   facturacion: { title: 'Facturación', subtitle: 'Servicios, impuestos, honorarios y cuentas de la clínica.' },
   reportes: { title: 'Reportes', subtitle: 'Una mirada rápida a la actividad de la clínica.' },
   configuracion: { title: 'Configuración', subtitle: 'Preferencias de la clínica y gestión de los datos.' },
@@ -251,7 +257,7 @@ function Modal({ kind, data, close, submit }: { kind: string; data: VetAIData; c
   </div>
 }
 
-type Session = { uid: string; clinicId: string; email: string | null; displayName: string | null; isDemo: boolean; clinicName: string; role: 'owner' | 'member' }
+type Session = { uid: string; clinicId: string; email: string | null; displayName: string | null; isDemo: boolean; clinicName: string; role: 'owner' | 'member'; organizationType: OrganizationType }
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null)
@@ -386,8 +392,8 @@ export default function App() {
 
   const activeMembership = memberships.find((membership) => membership.clinicId === activeClinicId)
   const session: Session | null = demoMode
-    ? { uid: 'demo', clinicId: 'demo', email: 'demo@vetai.test', displayName: 'Demo Open Vet', isDemo: true, clinicName: activeClinic || 'Clínica Open Vet', role: 'owner' }
-    : firebaseUser && activeMembership ? { uid: firebaseUser.uid, clinicId: activeMembership.clinicId, email: firebaseUser.email, displayName: firebaseUser.displayName, isDemo: false, clinicName: activeMembership.clinicName, role: activeMembership.role } : null
+    ? { uid: 'demo', clinicId: 'demo', email: 'demo@vetai.test', displayName: 'Demo Open Vet', isDemo: true, clinicName: activeClinic || 'Clínica Open Vet', role: 'owner', organizationType: 'clinic' }
+    : firebaseUser && activeMembership ? { uid: firebaseUser.uid, clinicId: activeMembership.clinicId, email: firebaseUser.email, displayName: firebaseUser.displayName, isDemo: false, clinicName: activeMembership.clinicName, role: activeMembership.role, organizationType: activeMembership.organizationType ?? 'clinic' } : null
 
   const logout = async () => {
     if (session?.isDemo) setDemoMode(false)
@@ -429,7 +435,7 @@ export default function App() {
   if (firebaseUser && membershipLoading) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Buscando las clínicas de tu cuenta…</span></div>
   if (firebaseUser && membershipError) return <div className="auth-loading"><div className="loading-mark">🐾</div><h2>No se pudo cargar tu acceso</h2><p>{membershipError}</p><div className="cloud-loading-actions"><Button onClick={() => setMembershipRetry((attempt) => attempt + 1)}>Reintentar</Button><Button variant="ghost" onClick={() => { void logout() }}>Cerrar sesión</Button></div></div>
   if (firebaseUser && accountPath === 'client') return <ClientPortal user={firebaseUser} displayName={accountDisplayName} onLogout={logout} />
-  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialMode={accountPath === 'join' ? 'join' : 'clinic'} initialClinicName={activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onLogout={logout} />
+  if (firebaseUser && memberships.length === 0) return <ClinicAccess user={firebaseUser} initialMode={accountPath === 'join' ? 'join' : accountPath === 'store' ? 'store' : 'clinic'} initialClinicName={accountPath === 'store' ? 'El Colono' : activeClinic || `${firebaseUser.displayName || 'Mi'} Clínica`} initialInviteCode={pendingLoginInviteCode} initialError={pendingLoginInviteError} onConnected={connectMembership} onLogout={logout} />
   if (!session) return <div className="auth-loading"><div className="loading-mark">🐾</div><span>Preparando el espacio de clínica…</span></div>
   return <ClinicApp key={`${session.uid}-${session.clinicId}`} session={session} memberships={session.isDemo ? [] : memberships} initialInviteCode={pendingInvite?.clinicId === session.clinicId ? pendingInvite.code : ''} initialNotice={loginNotice} onSelectClinic={selectMembership} logout={logout} />
 }
@@ -437,6 +443,9 @@ export default function App() {
 function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onSelectClinic, logout }: { session: Session; memberships: ClinicMembership[]; initialInviteCode: string; initialNotice: string; onSelectClinic: (clinicId: string) => void; logout: () => void | Promise<void> }) {
   const clinicKey = session.clinicName.toLocaleLowerCase('es-CR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clinica'
   const clinicInitials = session.clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
+  const visibleNavItems = session.organizationType === 'store'
+    ? navItems.filter((item) => ['dashboard', 'inventario', 'tienda', 'pedidos', 'configuracion'].includes(item.id))
+    : navItems
   const userStorageKey = `${storageKey}-${clinicKey}-${session.uid}`
   const profileName = session.displayName || session.email?.split('@')[0] || 'Veterinario'
   const profileInitials = profileName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
@@ -450,7 +459,7 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
   const [cloudRetry, setCloudRetry] = useState(0)
   const lastSyncedData = useRef<VetAIData>(emptyData())
   const cloudSaveQueue = useRef<Promise<void>>(Promise.resolve())
-  const [section, setSection] = useState<Section>('dashboard')
+  const [section, setSection] = useState<Section>(session.organizationType === 'store' ? 'tienda' : 'dashboard')
   const [modal, setModal] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
@@ -575,6 +584,7 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
       const product: Product = {
         id: newId('i'), name: values.name, category: values.category, sku: values.sku, stock: Number(values.stock) || 0,
         minimum: Number(values.minimum) || 0, price: Number(values.price) || 0, ivaRate, cabysCode: values.cabysCode, expires: values.expires,
+        published: session.organizationType === 'store',
       }
       next = { ...data, products: [product, ...data.products] }
     }
@@ -660,7 +670,7 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
   }
 
   const importProducts = (items: Omit<Product, 'id'>[]) => {
-    const imported = items.map((product) => ({ ...product, id: newId('i') }))
+    const imported = items.map((product) => ({ ...product, published: product.published ?? session.organizationType === 'store', id: newId('i') }))
     const importedMovements: InventoryMovement[] = imported.filter((product) => product.stock > 0).map((product) => ({
       id: newId('m'), productId: product.id, date: todayCR(), kind: 'Entrada', quantity: product.stock, reason: 'Carga inicial CSV/Excel',
     }))
@@ -683,6 +693,11 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
     setNotice('Estado del servicio actualizado.')
   }
 
+  const toggleProductPublication = (id: string) => {
+    setData({ ...data, products: data.products.map((product) => product.id === id ? { ...product, published: !product.published } : product) })
+    setNotice('La publicación del producto se actualizará en el catálogo de clientes.')
+  }
+
   const exportBackup = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -702,7 +717,7 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
   }
 
   const searchMatches = (text: string) => text.toLocaleLowerCase('es-CR').includes(search.trim().toLocaleLowerCase('es-CR'))
-  const showHeaderAction = section !== 'reportes' && section !== 'configuracion' && section !== 'asistente'
+  const showHeaderAction = section !== 'reportes' && section !== 'configuracion' && section !== 'asistente' && section !== 'tienda' && section !== 'pedidos'
   const primaryAction = section === 'agenda' ? 'appointment' : section === 'pacientes' ? 'patient' : section === 'historial' ? 'note' : section === 'vacunas' ? 'vaccine' : section === 'inventario' ? 'product' : section === 'facturacion' ? 'invoice' : 'patient'
   const primaryLabel = section === 'agenda' ? 'Nueva cita' : section === 'vacunas' ? 'Registrar vacuna' : section === 'inventario' ? 'Agregar producto' : section === 'facturacion' ? 'Nueva factura' : section === 'historial' ? 'Nueva consulta' : 'Nuevo paciente'
 
@@ -710,9 +725,9 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
 
   const nav = <>
     <div className="brand"><div className="brand-mark"><Icon name="paw" size={23} /></div><div><strong>Open Vet</strong><span>GESTIÓN VETERINARIA</span></div><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><Icon name="close" /></button></div>
-    <div className="clinic-switcher"><div className="clinic-avatar">{clinicInitials}</div><div className="clinic-switcher-copy"><strong>{session.clinicName}</strong><span>{session.isDemo ? 'Modo demostración' : session.role === 'owner' ? 'Clínica compartida' : 'Miembro de clínica'}</span></div>{memberships.length > 1 ? <select aria-label="Cambiar clínica" value={session.clinicId} onChange={(event) => onSelectClinic(event.target.value)}>{memberships.map((membership) => <option key={membership.clinicId} value={membership.clinicId}>{membership.clinicName}</option>)}</select> : <span className="switch-chevron">⌄</span>}</div>
+    <div className="clinic-switcher"><div className="clinic-avatar">{clinicInitials}</div><div className="clinic-switcher-copy"><strong>{session.clinicName}</strong><span>{session.isDemo ? 'Modo demostración' : session.organizationType === 'store' ? 'Cuenta de tienda' : session.role === 'owner' ? 'Clínica compartida' : 'Miembro de clínica'}</span></div>{memberships.length > 1 ? <select aria-label="Cambiar clínica" value={session.clinicId} onChange={(event) => onSelectClinic(event.target.value)}>{memberships.map((membership) => <option key={membership.clinicId} value={membership.clinicId}>{membership.clinicName}</option>)}</select> : <span className="switch-chevron">⌄</span>}</div>
     <nav className="side-nav" aria-label="Navegación principal">
-      {['CLÍNICA', 'GESTIÓN', 'ADMINISTRACIÓN'].map((group) => <div key={group} className="nav-group"><span className="nav-heading">{group}</span>{navItems.filter((item) => item.group === group).map((item) => <button key={item.id} onClick={() => { setSection(item.id); setMobileNav(false); setSearch('') }} className={`nav-item ${section === item.id ? 'nav-active' : ''}`}><Icon name={item.icon} /><span>{item.label}</span>{item.id === 'vacunas' && dueVaccines > 0 && <b className="nav-count">{dueVaccines}</b>}</button>)}</div>)}
+      {['CLÍNICA', 'GESTIÓN', 'ADMINISTRACIÓN'].map((group) => <div key={group} className="nav-group"><span className="nav-heading">{group}</span>{visibleNavItems.filter((item) => item.group === group).map((item) => <button key={item.id} onClick={() => { setSection(item.id); setMobileNav(false); setSearch('') }} className={`nav-item ${section === item.id ? 'nav-active' : ''}`}><Icon name={item.icon} /><span>{item.label}</span>{item.id === 'vacunas' && dueVaccines > 0 && <b className="nav-count">{dueVaccines}</b>}</button>)}</div>)}
     </nav>
     <div className="sidebar-bottom"><div className="sidebar-help"><span className="help-spark">✦</span><div><strong>¿Necesitas ayuda?</strong><span>Centro de soporte Open Vet</span></div><Icon name="chevron" size={15} /></div><div className="profile-row"><div className="profile-avatar">{profileInitials}</div><div className="profile-copy"><strong>{profileName}</strong><span>{session.isDemo ? 'Demo · datos locales' : session.email}</span></div><button className="icon-button profile-menu" aria-label="Abrir configuración" onClick={() => setSection('configuracion')}><Icon name="settings" size={15} /></button><button className="icon-button profile-menu" aria-label="Cerrar sesión" onClick={() => { void logout() }}><Icon name="logout" size={15} /></button></div></div>
   </>
@@ -732,9 +747,11 @@ function ClinicApp({ session, memberships, initialInviteCode, initialNotice, onS
         {section === 'asistente' && <AssistantChat />}
         {section === 'vacunas' && <Vaccines data={data} searchMatches={searchMatches} add={openModal} />}
         {section === 'inventario' && <Inventory data={data} searchMatches={searchMatches} add={openModal} onImportProducts={importProducts} />}
+        {section === 'tienda' && <StorefrontAdmin storeId={session.clinicId} storeName={session.clinicName} organizationType={session.organizationType} role={session.role} products={data.products} onToggleProduct={toggleProductPublication} />}
+        {section === 'pedidos' && <StoreOrders storeId={session.clinicId} isDemo={session.isDemo} />}
         {section === 'facturacion' && <Billing data={data} searchMatches={searchMatches} add={openModal} paid={markInvoicePaid} toggleService={toggleService} />}
         {section === 'reportes' && <><Reports data={data} /><AssistantDemo data={data} /></>}
-        {section === 'configuracion' && <Settings clinicId={session.clinicId} role={session.role} clinicName={session.clinicName} isDemo={session.isDemo} initialInviteCode={initialInviteCode} exportBackup={exportBackup} resetDemo={resetDemo} />}
+        {section === 'configuracion' && <Settings clinicId={session.clinicId} role={session.role} clinicName={session.clinicName} organizationType={session.organizationType} isDemo={session.isDemo} initialInviteCode={initialInviteCode} exportBackup={exportBackup} resetDemo={resetDemo} />}
         <footer className="app-footer"><span>Open Vet · MVP 0.1</span><span>{session.clinicName} <i>·</i> CRC (₡)</span></footer>
       </div>
     </main>
@@ -918,7 +935,7 @@ function AssistantDemo({ data }: { data: VetAIData }) {
   </section>
 }
 
-function Settings({ clinicId, role, clinicName, isDemo, initialInviteCode, exportBackup, resetDemo }: { clinicId: string; role: 'owner' | 'member'; clinicName: string; isDemo: boolean; initialInviteCode: string; exportBackup: () => void; resetDemo: () => void }) {
+function Settings({ clinicId, role, clinicName, organizationType, isDemo, initialInviteCode, exportBackup, resetDemo }: { clinicId: string; role: 'owner' | 'member'; clinicName: string; organizationType: OrganizationType; isDemo: boolean; initialInviteCode: string; exportBackup: () => void; resetDemo: () => void }) {
   const [haciendaStatus, setHaciendaStatus] = useState<{ configured: boolean; environment?: 'sandbox' | 'production'; taxpayerId?: string; username?: string; updatedAt?: string } | null>(null)
   const [haciendaLoading, setHaciendaLoading] = useState(false)
   const [haciendaSaving, setHaciendaSaving] = useState(false)
@@ -1017,8 +1034,8 @@ function Settings({ clinicId, role, clinicName, isDemo, initialInviteCode, expor
 
   return <div className="settings-grid">
     <section className="panel settings-panel">
-      <div className="panel-heading"><div><span className="eyebrow">PERFIL DE CLÍNICA</span><h2>Datos generales</h2></div><Button variant="secondary" onClick={() => window.print()}>Imprimir resumen</Button></div>
-      <div className="clinic-profile"><div className="clinic-logo">{clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</div><div><strong>{clinicName}</strong><span>Servicios veterinarios multi-especie</span></div></div>
+      <div className="panel-heading"><div><span className="eyebrow">{organizationType === 'store' ? 'PERFIL DE TIENDA' : 'PERFIL DE CLÍNICA'}</span><h2>Datos generales</h2></div><Button variant="secondary" onClick={() => window.print()}>Imprimir resumen</Button></div>
+      <div className="clinic-profile"><div className="clinic-logo">{clinicName.split(/\s+/).map((word) => word[0]).slice(0, 2).join('').toUpperCase()}</div><div><strong>{clinicName}</strong><span>{organizationType === 'store' ? 'Catálogo veterinario comercial' : 'Servicios veterinarios multi-especie'}</span></div></div>
       <div className="settings-fields"><div><span>País</span><strong>Costa Rica</strong></div><div><span>Moneda</span><strong>Colón costarricense · CRC (₡)</strong></div><div><span>Zona horaria</span><strong>America/Costa_Rica (UTC−06:00)</strong></div><div><span>Idioma</span><strong>Español</strong></div><div><span>Identificación tributaria</span><strong className="pending-value">Pendiente de configurar</strong></div></div>
     </section>
     <section className="panel settings-panel">
@@ -1028,7 +1045,7 @@ function Settings({ clinicId, role, clinicName, isDemo, initialInviteCode, expor
       {isDemo && <div className="settings-action"><div><strong>Restaurar datos de demostración</strong><span>Vuelve a cargar los ejemplos iniciales.</span></div><Button variant="ghost" onClick={resetDemo}>Restaurar</Button></div>}
     </section>
     {!isDemo && <ClinicTeam key={clinicId} clinicId={clinicId} role={role} initialInviteCode={initialInviteCode} />}
-    <section className="panel settings-panel full-span">
+    {organizationType === 'clinic' && <section className="panel settings-panel full-span">
       <div className="panel-heading"><div><span className="eyebrow">FACTURACIÓN ELECTRÓNICA</span><h2>Hacienda / TRIBU-CR</h2></div><span className={haciendaStatus?.configured ? 'local-chip' : 'pending-chip'}>{haciendaStatus?.configured ? 'Acceso validado' : 'Emisión fiscal pendiente'}</span></div>
       <p className="settings-copy">Los comprobantes actuales siguen siendo borradores internos. Puedes preparar aquí la conexión segura: el servidor valida tu usuario/contraseña y el certificado .p12; el SDK obtiene el token temporal de Hacienda. Esto aún no envía facturas.</p>
       {isDemo ? <div className="hacienda-message">La conexión tributaria solo está disponible en una cuenta autenticada, nunca en el modo demo.</div> : role !== 'owner' ? <div className="hacienda-message">Solo la persona propietaria de la clínica puede administrar las credenciales de Hacienda.</div> : <>
@@ -1051,7 +1068,7 @@ function Settings({ clinicId, role, clinicName, isDemo, initialInviteCode, expor
         </form>
       </>}
       <div className="compliance-reference"><span>Referencias de integración:</span><a href="https://github.com/DojoCodingLabs/hacienda-cr" target="_blank" rel="noreferrer">SDK TypeScript para Hacienda v4.4 <Icon name="chevron" size={13} /></a><a href="https://www.hacienda.go.cr/docs/ANEXOS_Y_ESTRUCTURAS_V4.4.pdf" target="_blank" rel="noreferrer">Anexos y estructuras oficiales v4.4 <Icon name="chevron" size={13} /></a><a href="https://www.hacienda.go.cr/docs/REGLAMENTO_DE_COMPROBANTES_ELECTRONICOS.pdf" target="_blank" rel="noreferrer">Reglamento de comprobantes electrónicos <Icon name="chevron" size={13} /></a></div>
-    </section>
+    </section>}
     <section className="settings-footnote"><Icon name="alert" size={16} /><span>La licencia del repositorio es GPL-3.0. La estrategia de distribución debe revisarse antes de comercializar el servicio.</span></section>
   </div>
 }

@@ -11,10 +11,10 @@ import { firebaseAuth, firebaseReady } from './firebase'
 
 export const pendingClinicInviteKey = 'openvet-pending-clinic-invite'
 export const pendingAccountPathKey = 'openvet-pending-account-path'
-export type AccountPath = 'client' | 'clinic' | 'join'
+export type AccountPath = 'client' | 'clinic' | 'join' | 'store'
 export const accountPathStorageKey = (uid: string) => `openvet-account-path-${uid}`
 
-export const isAccountPath = (value: string | null): value is AccountPath => value === 'client' || value === 'clinic' || value === 'join'
+export const isAccountPath = (value: string | null): value is AccountPath => value === 'client' || value === 'clinic' || value === 'join' || value === 'store'
 
 type LoginProps = { onDemo: (clinic: string) => void; initialClinic: string }
 type Mode = 'login' | 'register'
@@ -192,6 +192,9 @@ export default function Login({ onDemo, initialClinic }: LoginProps) {
         <button className={`login-path-option${accountPath === 'clinic' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'clinic'} onClick={() => { setAccountPath('clinic'); setError(''); setInviteCode(''); try { localStorage.setItem('openvet-last-account-path', 'clinic') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
           <strong>Clínica / administrador</strong><span>Crear o administrar el espacio de una clínica.</span>
         </button>
+        <button className={`login-path-option${accountPath === 'store' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'store'} onClick={() => { setAccountPath('store'); setError(''); setInviteCode(''); try { localStorage.setItem('openvet-last-account-path', 'store') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
+          <strong>Tienda / proveedor</strong><span>Crear el espacio de El Colono u otra tienda.</span>
+        </button>
         <button className={`login-path-option${accountPath === 'join' ? ' login-path-option-active' : ''}`} type="button" role="radio" aria-checked={accountPath === 'join'} onClick={() => { setAccountPath('join'); setError(''); try { localStorage.setItem('openvet-last-account-path', 'join') } catch { /* Selection still applies for this visit. */ } }} disabled={busy || resetBusy}>
           <strong>Unirme con invitación</strong><span>Entrar al equipo con el código privado de la clínica.</span>
         </button>
@@ -235,6 +238,7 @@ export function AccountPathPrompt({ onSelect }: { onSelect: (path: AccountPath) 
     <div className="login-path-options">
       <button className="login-path-option" type="button" onClick={() => onSelect('client')}><strong>Cliente</strong><span>Cuenta personal, separada del espacio de la clínica.</span></button>
       <button className="login-path-option" type="button" onClick={() => onSelect('clinic')}><strong>Clínica / administrador</strong><span>Crear o administrar el espacio de una clínica.</span></button>
+      <button className="login-path-option" type="button" onClick={() => onSelect('store')}><strong>Tienda / proveedor</strong><span>Crear el espacio de El Colono u otra tienda.</span></button>
       <button className="login-path-option" type="button" onClick={() => onSelect('join')}><strong>Unirme con invitación</strong><span>Entrar al equipo con el código privado de la clínica.</span></button>
     </div>
   </section></main>

@@ -23,6 +23,7 @@ const aliases: Record<string, string[]> = {
   expires: ['vencimiento', 'vence', 'fecha de vencimiento', 'caducidad'],
   requiresPrescription: ['requiere receta', 'receta', 'requiere prescripcion', 'requiere prescripción'],
   refrigerated: ['refrigerado', 'refrigeracion', 'refrigeración', 'cadena de frio', 'cadena de frío'],
+  published: ['publicar en tienda', 'publicado', 'tienda online', 'visible en tienda', 'publicar'],
 }
 
 const normalizeHeader = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase('es-CR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ')
@@ -110,7 +111,7 @@ export default function ProductImport({ products, onClose, onImport }: Props) {
   const skippedRows = rows.length - readyRows.length
 
   const downloadTemplate = () => {
-    const headers = ['SKU', 'Nombre', 'Categoría', 'Marca', 'Presentación', 'Especie', 'Unidad', 'Costo', 'Precio', 'Stock', 'Stock mínimo', 'IVA %', 'Código CAByS', 'Proveedor', 'Lote', 'Vencimiento', 'Requiere receta', 'Refrigerado']
+    const headers = ['SKU', 'Nombre', 'Categoría', 'Marca', 'Presentación', 'Especie', 'Unidad', 'Costo', 'Precio', 'Stock', 'Stock mínimo', 'IVA %', 'Código CAByS', 'Proveedor', 'Lote', 'Vencimiento', 'Requiere receta', 'Refrigerado', 'Publicar en tienda']
     const contents = `\uFEFF${headers.map(csvCell).join(';')}\r\n`
     const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
@@ -184,6 +185,7 @@ export default function ProductImport({ products, onClose, onImport }: Props) {
             expires: parseDate(value('expires')),
             requiresPrescription: parseBoolean(value('requiresPrescription')),
             refrigerated: parseBoolean(value('refrigerated')),
+            published: columnIndex('published') < 0 || !String(value('published')).trim() ? undefined : parseBoolean(value('published')),
           }
           seen.add(key)
           return { row: index + 2, product, status: 'Listo' }

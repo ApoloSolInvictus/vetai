@@ -2,14 +2,27 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
     function activeClinicMember(clinicId) {
-      return request.auth != null
+      return signedIn()
         && exists(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid))
         && get(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid)).data.active == true;
     }
 
-    // All authenticated members of a clinic can work with its clinical and
-    // operational collections. Memberships are provisioned only by the server.
+    function activeClinicOwner(clinicId) {
+      return activeClinicMember(clinicId)
+        && get(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    function activeStorefront(storeId) {
+      return exists(/databases/$(database)/documents/storefronts/$(storeId))
+        && get(/databases/$(database)/documents/storefronts/$(storeId)).data.active == true;
+    }
+
+    // Clinical and operational data stays private to active organization members.
     match /clinics/{clinicId}/{collectionName}/{recordId} {
       allow read, write: if collectionName in [
           'clients', 'patients', 'appointments', 'notes', 'prescriptions',
@@ -18,7 +31,76 @@ service cloud.firestore {
         && activeClinicMember(clinicId);
     }
 
-    // Memberships, private credentials, and invitation indexes are server-only.
+    // Store profile contains only public-facing information. Lists must query
+    // active stores; an inactive store can still be opened by its members.
+    match /storefronts/{storeId} {
+      allow get: if activeClinicMember(storeId) || resource.data.active == true;
+      allow list: if resource.data.active == true;
+      allow create: if activeClinicOwner(storeId)
+        && request.resource.data.keys().hasOnly(['storeName', 'organizationType', 'active', 'createdAt', 'updatedAt'])
+        && request.resource.data.storeName is string
+        && request.resource.data.organizationType in ['clinic', 'store']
+        && request.resource.data.active is bool;
+      allow update: if activeClinicOwner(storeId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['storeName', 'active', 'updatedAt'])
+        && request.resource.data.storeName is string
+        && request.resource.data.active is bool;
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow get, list: if activeStorefront(storeId)
+          && (resource.data.published == true || activeClinicMember(storeId));
+        allow create, update: if activeClinicMember(storeId)
+          && request.resource.data.keys().hasOnly([
+            'name', 'category', 'brand', 'presentation', 'species', 'unit',
+            'price', 'ivaRate', 'cabysCode', 'available', 'published', 'updatedAt'
+          ])
+          && request.resource.data.published == true
+          && request.resource.data.name is string
+          && request.resource.data.price is number
+          && request.resource.data.ivaRate is number;
+        allow delete: if activeClinicMember(storeId);
+      }
+    }
+
+    // Orders are requests only. They carry no trusted price or payment state;
+    // the store confirms availability and final pricing with the client.
+    match /storeOrders/{orderId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'storeId', 'clientUid', 'clientName', 'clientEmail', 'contact',
+          'items', 'note', 'status', 'createdAt'
+        ])
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.clientName is string
+        && request.resource.data.clientEmail is string
+        && request.resource.data.storeId is string
+        && activeStorefront(request.resource.data.storeId)
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 30
+        && request.resource.data.status == 'requested'
+        && request.resource.data.createdAt == request.time;
+
+      allow get, list: if signedIn()
+        && (resource.data.clientUid == request.auth.uid || activeClinicMember(resource.data.storeId));
+
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'storeNote'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (activeClinicMember(resource.data.storeId)
+            && request.resource.data.status in ['accepted', 'rejected', 'fulfilled'])
+          || (resource.data.clientUid == request.auth.uid
+            && resource.data.status == 'requested'
+            && request.resource.data.status == 'cancelled')
+        );
+
+      allow delete: if false;
+    }
+
+    // Memberships, private settings, invitations, and every unlisted path are
+    // server-only or denied to browser clients.
     match /{document=**} {
       allow read, write: if false;
     }

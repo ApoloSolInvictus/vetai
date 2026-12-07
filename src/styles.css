@@ -734,3 +734,96 @@ td:last-child, th:last-child { padding-right: 17px; }
 .product-import-error { color: #a5483e !important; }
 .product-import-footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 17px; }
 @media (max-width: 640px) { .product-import-backdrop { padding: 9px; }.product-import-modal { max-height: 94vh; padding: 17px; }.product-import-summary { flex-direction: column; }.product-import-preview td, .product-import-preview th { padding: 7px; }.clinic-access-tabs button { font-size: 8px; } }
+
+/* Client storefront and order flow */
+.marketplace-page { min-height: 100vh; background: #f4f7f5; color: #263b31; }
+.marketplace-header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px max(22px, calc((100vw - 1140px)/2)); background:#fff; border-bottom:1px solid #e5ece7; }
+.marketplace-account { display:flex; align-items:center; gap:18px; color:#64746b; font-size:13px; }
+.marketplace-account .clinic-access-logout { margin:0; }
+.marketplace-main { width:min(1120px, calc(100% - 40px)); margin:0 auto; padding:36px 0 48px; }
+.marketplace-intro { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:22px 0 28px; }
+.marketplace-intro h1 { margin:8px 0; color:#244333; font:700 clamp(26px,4vw,38px) Manrope,'Segoe UI',sans-serif; }
+.marketplace-intro p { max-width:650px; margin:0; color:#718078; line-height:1.6; }
+.marketplace-paw { display:grid; place-items:center; width:76px; height:76px; border-radius:24px; background:#e8f2eb; font-size:34px; }
+.marketplace-store-select { display:grid; grid-template-columns:160px minmax(220px,1fr); align-items:center; gap:14px; margin:5px 0 20px; padding:16px 18px; border:1px solid #e4ebe6; border-radius:13px; background:#fff; }
+.marketplace-store-select label,.marketplace-checkout-fields label { color:#53645a; font-size:12px; font-weight:700; }
+.marketplace-store-select select,.marketplace-toolbar select,.marketplace-search input,.marketplace-checkout-fields input,.marketplace-checkout-fields textarea { min-width:0; padding:11px 12px; border:1px solid #dce6df; border-radius:9px; outline:none; background:#fff; color:#33483c; font:inherit; }
+.marketplace-tabs { display:flex; gap:8px; margin-bottom:17px; padding:5px; width:max-content; max-width:100%; border:1px solid #e5ece7; border-radius:12px; background:#fff; }
+.marketplace-tabs button { border:0; border-radius:8px; padding:10px 14px; background:transparent; color:#697970; font:600 12px Manrope,'Segoe UI',sans-serif; cursor:pointer; }
+.marketplace-tabs button span { display:inline-grid; place-items:center; min-width:20px; height:20px; margin-left:4px; border-radius:10px; background:#edf3ef; color:#4d705b; }
+.marketplace-tabs .marketplace-tab-active { background:#eaf3ed; color:#2f6848; }
+.marketplace-toolbar { display:flex; gap:10px; margin:15px 0; }
+.marketplace-search { display:flex; flex:1; align-items:center; gap:8px; padding-left:12px; border:1px solid #e1e9e4; border-radius:10px; background:#fff; color:#819087; }
+.marketplace-search input { flex:1; border:0; }
+.marketplace-products { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; }
+.marketplace-product-card { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; gap:14px; padding:15px; border:1px solid #e4ebe6; border-radius:13px; background:#fff; }
+.marketplace-product-art { display:grid; place-items:center; width:68px; height:68px; border-radius:15px; background:#eff5f0; font-size:29px; }
+.marketplace-product-info { min-width:0; }
+.marketplace-category { color:#59816a; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+.marketplace-product-info h2 { margin:4px 0; color:#2e4437; font:700 15px Manrope,'Segoe UI',sans-serif; }
+.marketplace-product-info p { margin:0 0 7px; color:#77837b; font-size:11px; }
+.marketplace-product-info strong { display:block; color:#285a3e; font-size:15px; }
+.marketplace-product-info strong small { color:#7a857e; font-size:10px; font-weight:500; }
+.marketplace-stock { display:block; margin-top:5px; color:#76867b; font-size:10px; }
+.marketplace-stock:before { content:''; display:inline-block; width:6px; height:6px; margin-right:5px; border-radius:50%; background:#66a77b; }
+.marketplace-stock.marketplace-out:before { background:#c47a69; }
+.marketplace-add { grid-column:2; justify-self:start; border:1px solid #c9ddcf; border-radius:8px; padding:8px 11px; background:#f4faf5; color:#39724d; font:700 11px Manrope,'Segoe UI',sans-serif; cursor:pointer; }
+.marketplace-add:disabled { cursor:not-allowed; opacity:.55; }
+.marketplace-empty { display:grid; place-items:center; min-height:230px; margin:16px 0; padding:25px; border:1px dashed #d7e3db; border-radius:14px; background:#fff; text-align:center; }
+.marketplace-empty>span { font-size:30px; }
+.marketplace-empty h2 { margin:8px 0 3px; color:#304b3b; font:700 17px Manrope,'Segoe UI',sans-serif; }
+.marketplace-empty p { max-width:500px; margin:0; color:#7a867f; font-size:12px; line-height:1.6; }
+.marketplace-order-panel { padding:22px; border:1px solid #e4ebe6; border-radius:14px; background:#fff; }
+.marketplace-panel-title,.marketplace-order-card-head,.store-order-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.marketplace-panel-title h2 { margin:5px 0; color:#2c4536; font:700 21px Manrope,'Segoe UI',sans-serif; }
+.marketplace-panel-title>strong { color:#718078; font-size:12px; }
+.marketplace-empty-inline { padding:22px 4px; color:#7a867f; font-size:12px; line-height:1.6; }
+.marketplace-cart-lines { margin-top:10px; border-top:1px solid #edf1ee; }
+.marketplace-cart-line { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 0; border-bottom:1px solid #edf1ee; }
+.marketplace-cart-line>div:first-child { display:grid; gap:4px; }
+.marketplace-cart-line strong { color:#334a3b; font-size:13px; }
+.marketplace-cart-line span { color:#7d8981; font-size:11px; }
+.marketplace-quantity { display:flex; align-items:center; gap:8px; }
+.marketplace-quantity button { width:28px; height:28px; border:1px solid #dce7df; border-radius:7px; background:#fff; color:#426d51; cursor:pointer; }
+.marketplace-quantity .marketplace-remove { width:auto; padding:0 8px; color:#9d5b50; font-size:10px; }
+.marketplace-estimate { display:grid; grid-template-columns:1fr auto; gap:5px 12px; padding:15px 0; color:#69786f; font-size:12px; }
+.marketplace-estimate strong { color:#2d6544; font-size:17px; }
+.marketplace-estimate small { grid-column:1/-1; color:#859087; font-size:10px; }
+.marketplace-checkout-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.marketplace-checkout-fields label { display:grid; gap:6px; }
+.marketplace-checkout-fields textarea { min-height:42px; resize:vertical; }
+.marketplace-submit { margin-top:14px; border:0; border-radius:9px; padding:12px 16px; background:#286b45; color:#fff; font:700 12px Manrope,'Segoe UI',sans-serif; cursor:pointer; }
+.marketplace-submit:disabled { opacity:.55; cursor:not-allowed; }
+.marketplace-disclaimer,.marketplace-footer { color:#839087; font-size:10px; line-height:1.6; }
+.marketplace-orders,.store-order-list { display:grid; gap:10px; margin-top:14px; }
+.marketplace-order-card,.store-order-card { padding:15px; border:1px solid #e6ede8; border-radius:11px; background:#fcfdfc; }
+.marketplace-order-card-head>div,.store-order-head>div { display:grid; gap:4px; }
+.marketplace-order-card-head>div span,.store-order-head>div>span { color:#74847a; font-size:10px; }
+.marketplace-order-card-head>div strong,.store-order-head h3 { margin:0; color:#314b3a; font:700 13px Manrope,'Segoe UI',sans-serif; }
+.marketplace-order-card p,.store-order-head small,.store-order-note { color:#7a867f; font-size:11px; }
+.marketplace-order-card ul,.store-order-card ul { display:grid; gap:5px; margin:10px 0; padding-left:18px; color:#53645a; font-size:11px; }
+.marketplace-order-status { display:inline-flex; padding:6px 8px; border-radius:16px; background:#eef2ef; color:#5f7066; font-size:10px; font-weight:700; }
+.status-requested { background:#fff3dc; color:#906b27; }.status-accepted { background:#e6f3e9; color:#397248; }.status-rejected,.status-cancelled { background:#f9e9e7; color:#a15b51; }.status-fulfilled { background:#e8eff8; color:#507096; }
+.marketplace-refresh { border:1px solid #dce7df; border-radius:8px; padding:7px 10px; background:#fff; color:#537461; font-size:11px; cursor:pointer; }
+.marketplace-message { margin:12px 0; padding:11px 13px; border:1px solid #cce4d2; border-radius:9px; background:#f1f8f2; color:#3c714d; font-size:12px; line-height:1.5; }
+.marketplace-error { border-color:#efd2ce; background:#fff6f4; color:#9b4f45; }
+.marketplace-footer { padding-top:24px; text-align:center; }
+.store-admin-grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; }
+.store-admin-panel,.store-products-panel,.store-orders-panel { padding:21px; }
+.store-admin-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:16px 0; }
+.store-admin-stats>div { display:grid; gap:5px; padding:12px; border-radius:9px; background:#f4f7f5; }
+.store-admin-stats span { color:#718078; font-size:10px; }.store-admin-stats strong { color:#2c6341; font:700 17px Manrope,'Segoe UI',sans-serif; }
+.store-active-chip { padding:6px 9px; border-radius:14px; background:#e7f4e9; color:#387048; font-size:10px; font-weight:700; }
+.store-toggle-button { border:0; border-radius:8px; padding:10px 13px; background:#286b45; color:#fff; font:700 11px Manrope,'Segoe UI',sans-serif; cursor:pointer; }
+.store-toggle-button:disabled { opacity:.6; cursor:wait; }
+.store-admin-note { margin:14px 0 0; color:#819087; font-size:10px; line-height:1.6; }
+.store-product-list { max-height:380px; overflow:auto; }
+.store-product-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid #edf1ee; cursor:pointer; }
+.store-product-row>span:first-child { display:grid; gap:4px; }.store-product-row strong { color:#3a4f42; font-size:11px; }.store-product-row small { color:#819087; font-size:10px; }
+.store-publish-control { display:flex; align-items:center; gap:6px; color:#6d7f73; font-size:10px; white-space:nowrap; }.store-publish-control input { accent-color:#36744c; }
+.store-import-columns { display:flex; flex-wrap:wrap; gap:7px; }.store-import-columns span { padding:7px 9px; border-radius:15px; background:#eef4f0; color:#587063; font-size:10px; }
+.store-orders-panel { min-height:260px; }
+.store-order-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }.store-order-actions button { border:1px solid #cfe1d4; border-radius:7px; padding:8px 10px; background:#f5faf6; color:#39714c; font-size:10px; font-weight:700; cursor:pointer; }.store-order-actions button:disabled { opacity:.55; }
+.full-span { grid-column:1/-1; }
+@media (max-width:760px) { .marketplace-products,.store-admin-grid { grid-template-columns:1fr; }.marketplace-main { width:min(100% - 24px, 600px); padding-top:18px; }.marketplace-intro { padding-top:12px; }.marketplace-store-select { grid-template-columns:1fr; gap:7px; }.marketplace-order-panel { padding:16px; }.marketplace-header { padding:13px 14px; }.marketplace-account { gap:8px; flex-wrap:wrap; justify-content:flex-end; }.marketplace-account>span { display:none; } }
+@media (max-width:480px) { .marketplace-toolbar { flex-direction:column; }.marketplace-tabs { width:100%; justify-content:space-between; }.marketplace-tabs button { padding:9px 8px; }.marketplace-product-card { grid-template-columns:56px minmax(0,1fr); gap:10px; padding:12px; }.marketplace-product-art { width:54px; height:58px; font-size:24px; }.marketplace-checkout-fields { grid-template-columns:1fr; }.marketplace-cart-line { align-items:flex-start; flex-direction:column; }.marketplace-quantity { align-self:flex-end; }.store-admin-stats { grid-template-columns:1fr; }.marketplace-order-card-head,.store-order-head { align-items:flex-start; flex-direction:column; } }

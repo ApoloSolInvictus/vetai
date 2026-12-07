@@ -1,7 +1,8 @@
 import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore'
 import { emptyData } from './data'
 import { firebaseDb } from './firebase'
-import type { VetAIData } from './types'
+import { syncPublicStoreProduct } from './storefrontData'
+import type { Product, VetAIData } from './types'
 
 const clinicCollectionNames: (keyof VetAIData)[] = [
   'clients', 'patients', 'appointments', 'notes', 'prescriptions', 'vaccines', 'products', 'services', 'movements', 'invoices',
@@ -48,10 +49,14 @@ export async function syncClinicData(clinicId: string, previousData: VetAIData, 
     for (const record of records) {
       if (JSON.stringify(previousById.get(record.id)) !== JSON.stringify(record)) {
         operations.push(() => setDoc(doc(db, 'clinics', clinicId, name, record.id), record))
+        if (name === 'products') operations.push(() => syncPublicStoreProduct(clinicId, record as Product))
       }
     }
     for (const previous of previousRecords) {
-      if (!currentById.has(previous.id)) operations.push(() => deleteDoc(doc(db, 'clinics', clinicId, name, previous.id)))
+      if (!currentById.has(previous.id)) {
+        operations.push(() => deleteDoc(doc(db, 'clinics', clinicId, name, previous.id)))
+        if (name === 'products') operations.push(() => syncPublicStoreProduct(clinicId, { ...previous, published: false } as Product))
+      }
     }
   }
 

@@ -11,6 +11,7 @@ type ApiResponse = ServerResponse<IncomingMessage> & {
 }
 
 type MemberRole = 'owner' | 'member'
+type OrganizationType = 'clinic' | 'store'
 
 const responseJson = (response: ApiResponse, status: number, value: unknown) => {
   response.setHeader('Cache-Control', 'no-store, max-age=0')
@@ -34,7 +35,7 @@ const safeErrorCode = (error: unknown) => {
   return error instanceof Error ? error.name : 'UnknownError'
 }
 
-const clinicSummary = (clinicId: string, clinicName: string, role: MemberRole) => ({ clinicId, clinicName, role })
+const clinicSummary = (clinicId: string, clinicName: string, role: MemberRole, organizationType: OrganizationType = 'clinic') => ({ clinicId, clinicName, role, organizationType })
 
 export default async function handler(request: ApiRequest, response: ApiResponse) {
   if (request.method !== 'GET' && request.method !== 'POST') {
@@ -66,8 +67,8 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         const userRef = db.collection('users').doc(uid)
         const [index, account] = await Promise.all([userRef.collection('clinics').get(), userRef.get()])
         return responseJson(response, 200, {
-          memberships: index.docs.map((item) => ({ clinicId: item.id, ...item.data() })),
-          accountType: account.data()?.accountType === 'client' ? 'client' : account.exists ? 'clinic' : null,
+          memberships: index.docs.map((item) => ({ ...item.data(), clinicId: item.id, organizationType: item.data().organizationType === 'store' ? 'store' : 'clinic' })),
+          accountType: ['client', 'store', 'clinic'].includes(String(account.data()?.accountType)) ? account.data()?.accountType : account.exists ? 'clinic' : null,
           displayName: account.data()?.displayName || callerName,
         })
       }
@@ -104,6 +105,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     if (action === 'create') {
       const clinicName = cleanClinicName(body.clinicName)
       if (clinicName.length < 2) return responseJson(response, 400, { error: 'Escribe un nombre de clínica de al menos 2 caracteres.' })
+      const organizationType: OrganizationType = body.organizationType === 'store' ? 'store' : 'clinic'
 
       // Reuse the first account's UID as the clinic ID so its existing records
       // in clinics/{uid}/{collection}/{recordId} remain in place.
@@ -124,15 +126,16 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         ])
         if (clinic.exists || member.exists) throw new Error('CLINIC_ALREADY_EXISTS')
         if (invite.exists) throw new Error('INVITE_COLLISION')
-        transaction.set(clinicRef, { clinicName, ownerUid: uid, createdAt: now, updatedAt: now })
+        transaction.set(clinicRef, { clinicName, organizationType, ownerUid: uid, createdAt: now, updatedAt: now })
         transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'owner', active: true, joinedAt: now })
-        transaction.set(indexRef, { clinicName, role: 'owner', joinedAt: now })
-        transaction.set(userRef, { accountType: 'clinic', displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
+        transaction.set(indexRef, { clinicName, organizationType, role: 'owner', joinedAt: now })
+        transaction.set(userRef, { accountType: organizationType, displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
+        transaction.set(db.doc(`storefronts/${clinicId}`), { storeName: clinicName, organizationType, active: true, createdAt: now, updatedAt: now })
         transaction.set(privateRef, { joinCodeHash: codeHash, joinCodeMasked: `${code.slice(0, 7)}••••••••`, updatedAt: now }, { merge: true })
         transaction.set(inviteRef, { clinicId, active: true, createdAt: now })
       })
 
-      return responseJson(response, 201, { membership: clinicSummary(clinicId, clinicName, 'owner'), inviteCode: code })
+      return responseJson(response, 201, { membership: clinicSummary(clinicId, clinicName, 'owner', organizationType), inviteCode: code })
     }
 
     if (action === 'join') {
@@ -152,6 +155,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       const userRef = db.collection('users').doc(uid)
       const now = new Date().toISOString()
       let clinicName = ''
+      let organizationType: OrganizationType = 'clinic'
       let role: MemberRole = 'member'
 
       await db.runTransaction(async (transaction) => {
@@ -161,16 +165,17 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         if (!currentInvite.exists || currentInvite.data()?.active !== true || currentInvite.data()?.clinicId !== clinicId) throw new Error('INVITE_REVOKED')
         if (!clinic.exists) throw new Error('CLINIC_NOT_FOUND')
         clinicName = clinic.data()?.clinicName as string
+        organizationType = clinic.data()?.organizationType === 'store' ? 'store' : 'clinic'
         if (member.exists && member.data()?.active === true) {
           role = member.data()?.role === 'owner' ? 'owner' : 'member'
         } else {
           transaction.set(memberRef, { uid, email: callerEmail, displayName: callerName, role: 'member', active: true, joinedAt: now })
-          transaction.set(indexRef, { clinicName, role: 'member', joinedAt: now })
-          transaction.set(userRef, { accountType: 'clinic', displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
+          transaction.set(indexRef, { clinicName, organizationType, role: 'member', joinedAt: now })
+          transaction.set(userRef, { accountType: organizationType, displayName: callerName, email: callerEmail, updatedAt: now }, { merge: true })
         }
       })
 
-      return responseJson(response, 200, { membership: clinicSummary(clinicId, clinicName, role) })
+      return responseJson(response, 200, { membership: clinicSummary(clinicId, clinicName, role, organizationType) })
     }
 
     if (action === 'rotateInvite') {

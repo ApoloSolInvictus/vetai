@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-El botón de modo demo carga información de ejemplo en el navegador. Antes de entrar o crear una cuenta con correo/contraseña o Google (Gmail), se elige la ruta de cliente, clínica/administrador o invitación. El acceso de cliente queda separado y no consulta el backend de clínicas; el acceso y la creación de clínicas requieren membresía autorizada y la conexión segura de Vercel a Firebase. Los datos de clínica se comparten solo con miembros activos. El inventario acepta cargas CSV, `.xlsx` y `.xls` con vista previa, validación de filas y control de SKU duplicados. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
+El botón de modo demo carga información de ejemplo en el navegador. Antes de entrar o crear una cuenta con correo/contraseña o Google (Gmail), se elige la ruta de cliente, clínica/administrador, tienda/proveedor o invitación. El cliente ve un portal de tiendas y clínicas con catálogo, carrito y solicitudes de pedido. El Colono y cada clínica administran catálogos separados; cada organización decide qué productos publicar. Los pedidos requieren confirmación de precio, existencias y entrega, y no procesan pagos. El inventario acepta cargas CSV, `.xlsx` y `.xls` con vista previa, validación de filas y control de SKU duplicados. Configura Firebase y Vercel siguiendo [docs/FIREBASE_VERCEL_SETUP.md](docs/FIREBASE_VERCEL_SETUP.md). El chat veterinario y las funciones de reportes/cierre de caja son simulaciones locales: no consultan OpenAI ni requieren API key.
 
 ## Facturación para Costa Rica
 
@@ -54,11 +54,17 @@ CREDENTIAL_ENCRYPTION_KEY=
 
 No agregues usuario, contraseña, PIN, certificado o token de Hacienda como variables del navegador. La pantalla segura de Configuración solicita credenciales IDP y certificado `.p12`, valida ambos con Hacienda/sandbox y solo muestra datos enmascarados. No guarda secretos en `localStorage`.
 
-Configura las reglas de Firestore con [firestore.rules](firestore.rules): las colecciones privadas, membresías e invitaciones quedan bloqueadas al cliente; los miembros activos solo pueden acceder a las colecciones clínicas permitidas. Una invitación es una clave de acceso: compártela en privado y renuévala para revocarla. La persona propietaria puede quitar miembros desde Configuración.
+Configura las reglas de Firestore con [firestore.rules](firestore.rules): las colecciones privadas, membresías e invitaciones quedan bloqueadas al cliente; los miembros activos acceden a las colecciones clínicas permitidas. Los clientes autenticados solo pueden leer tiendas activas y fichas de productos publicadas. Cada pedido se registra como solicitud sin precio confiable ni pago; el cliente solo ve sus pedidos y la tienda los de su propia organización. **Después de publicar esta versión, vuelve a copiar el archivo `firestore.rules` actualizado en Firebase Console → Firestore Database → Rules → Publish.** Una invitación es una clave de acceso: compártela en privado y renuévala para revocarla. La persona propietaria puede quitar miembros desde Configuración.
 
 ## Importar inventario
 
-En **Inventario → Importar CSV / Excel** puedes subir `.csv`, `.xlsx` y `.xls` de hasta 10 MB y 5,000 filas. Descarga la plantilla desde el mismo diálogo. Se requieren los encabezados `Nombre`, `SKU` y `Precio`; están disponibles también categoría, marca, presentación, especie, unidad, costo, stock, mínimo, IVA, CAByS, proveedor, lote, vencimiento, requiere receta y refrigeración. La vista previa omite filas con errores y SKUs duplicados; al confirmar, las existencias iniciales se registran como entradas de inventario.
+En **Inventario → Importar CSV / Excel** puedes subir `.csv`, `.xlsx` y `.xls` de hasta 10 MB y 5,000 filas. Descarga la plantilla desde el mismo diálogo. Se requieren los encabezados `Nombre`, `SKU` y `Precio`; están disponibles también categoría, marca, presentación, especie, unidad, costo, stock, mínimo, IVA, CAByS, proveedor, lote, vencimiento, requiere receta, refrigeración y `Publicar en tienda` (Sí/No). Los productos importados en una cuenta de tienda se publican por defecto, a menos que el archivo tenga esa columna y especifique No. En una clínica, los productos permanecen privados hasta que la clínica los publique desde **Tienda en línea**. La vista previa omite filas con errores y SKUs duplicados; al confirmar, las existencias iniciales se registran como entradas de inventario.
+
+## Tienda y pedidos
+
+Elige **Tienda / proveedor** antes de registrarte para crear el espacio propio de El Colono; el nombre se puede cambiar en el registro. Cada clínica puede publicar su propio catálogo desde **Tienda en línea**. En ese menú se activa u oculta la tienda y se decide qué productos mostrar. Los clientes eligen una organización en su portal; el carrito y el pedido pertenecen a una sola tienda cada vez.
+
+Los pedidos solo incluyen productos, cantidades y datos de contacto. Se crean como solicitudes pendientes; quien atiende la tienda debe confirmar precio final, IVA aplicable, existencias y entrega. No se cobra, reserva producto ni descuenta inventario automáticamente. La tienda gestiona estas solicitudes desde **Pedidos**. El catálogo público omite costo, existencias exactas, lotes, vencimientos y proveedor.
 
 ## Variables opcionales para OpenAI
 

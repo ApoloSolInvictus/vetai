@@ -6,6 +6,8 @@ export type Section =
   | 'asistente'
   | 'vacunas'
   | 'inventario'
+  | 'tienda'
+  | 'pedidos'
   | 'facturacion'
   | 'reportes'
   | 'configuracion'
@@ -100,6 +102,8 @@ export type Product = {
   lot?: string
   requiresPrescription?: boolean
   refrigerated?: boolean
+  /** Explicit opt-in to show a sanitized card in the public storefront. */
+  published?: boolean
 }
 
 export type Service = {
