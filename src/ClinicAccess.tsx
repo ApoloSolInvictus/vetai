@@ -60,12 +60,12 @@ export default function ClinicAccess({ user, initialClinicName, initialInviteCod
     <section className="clinic-access-card">
       <div className="clinic-access-brand"><span>🐾</span><strong>Open Vet</strong></div>
       <span className="eyebrow">CUENTA {user.email ? `· ${user.email}` : ''}</span>
-      <h1>¿Cómo usarás Open Vet?</h1>
-      <p>Elige el tipo de cuenta. Sin un código de invitación, puedes continuar como cliente; las clínicas crean su espacio por separado.</p>
-      <div className="clinic-access-tabs"><button type="button" className={mode === 'client' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('client'); setError('') }}>Cliente</button><button type="button" className={mode === 'create' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('create'); setError('') }}>Crear clínica</button><button type="button" className={mode === 'join' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('join'); setError('') }}>Código de clínica</button></div>
+      <h1>¿Qué tipo de cuenta quieres crear?</h1>
+      <p>Elige cómo usarás Open Vet: crea una cuenta de cliente, crea una clínica como administrador o únete a una clínica con invitación.</p>
+      <div className="clinic-access-tabs"><button type="button" className={mode === 'client' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('client'); setError('') }}>Crear cliente</button><button type="button" className={mode === 'create' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('create'); setError('') }}>Crear clínica (admin)</button><button type="button" className={mode === 'join' ? 'clinic-access-tab-active' : ''} onClick={() => { setMode('join'); setError('') }}>Unirme con código</button></div>
       <form className="clinic-access-form" onSubmit={(event) => { void submit(event) }}>
         {mode === 'create'
-          ? <label className="form-field">Nombre de la clínica<input value={clinicName} onChange={(event) => setClinicName(event.target.value)} minLength={2} maxLength={80} required placeholder="Ej. Clínica Veterinaria Central" /></label>
+          ? <><label className="form-field">Nombre de la clínica<input value={clinicName} onChange={(event) => setClinicName(event.target.value)} minLength={2} maxLength={80} required placeholder="Ej. Clínica Veterinaria Central" /></label><div className="clinic-access-note">Al crearla, tu cuenta será propietaria y administradora. Luego podrás invitar al equipo desde Configuración → Acceso compartido.</div></>
           : mode === 'join' ? <label className="form-field">Código de invitación<input value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} minLength={35} maxLength={35} required autoCapitalize="characters" autoComplete="off" placeholder="OV- seguido del código" /></label>
             : <div className="clinic-access-note">Tu acceso de cliente queda separado de las fichas y operaciones internas de cualquier clínica. La clínica podrá vincularte más adelante.</div>}
         {mode === 'join' && <div className="clinic-access-note">Pídele el código a la persona propietaria de la clínica. Es una invitación privada; quien lo tenga podrá unirse hasta que la clínica lo renueve.</div>}
