@@ -37,6 +37,15 @@ const safeErrorCode = (error: unknown) => {
   }
   return error instanceof Error ? error.name : 'UnknownError'
 }
+const safeErrorDetail = (error: unknown) => {
+  if (!(error instanceof Error)) return ''
+  return error.message
+    .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted token]')
+    .replace(/([?&](?:key|token|access_token|id_token|private_key)=)[^&\s]+/gi, '$1[redacted]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 240)
+}
 
 const clinicSummary = (clinicId: string, clinicName: string, role: MemberRole, organizationType: OrganizationType = 'clinic') => ({ clinicId, clinicName, role, organizationType })
 
@@ -229,9 +238,10 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     if (code === 'CLINIC_ALREADY_EXISTS') return responseJson(response, 409, { error: 'Esta cuenta ya tiene una clínica creada. Inicia sesión en ella o únete con un código de otra clínica.' })
     if (code === 'CLINIC_NOT_FOUND' || code === 'INVITE_REVOKED') return responseJson(response, 404, { error: 'El código de invitación no es válido o la invitación fue revocada.' })
     const diagnosticCode = safeErrorCode(error)
-    console.error('[api/clinics] Firebase operation failed', { name: error instanceof Error ? error.name : 'UnknownError', code: diagnosticCode })
+    const diagnosticDetail = safeErrorDetail(error)
+    console.error('[api/clinics] Firebase operation failed', { name: error instanceof Error ? error.name : 'UnknownError', code: diagnosticCode, detail: diagnosticDetail })
     return responseJson(response, 503, {
-      error: `No se pudo completar la operación de clínica. Código técnico: ${diagnosticCode}.`,
+      error: `No se pudo completar la operación de clínica. Código técnico: ${diagnosticCode}.${diagnosticDetail ? ` Detalle: ${diagnosticDetail}` : ''}`,
       code: diagnosticCode,
     })
   }
