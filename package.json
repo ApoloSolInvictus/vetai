@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@dojocoding/hacienda-sdk": "^0.16.1",
+    "@google-cloud/firestore": "^9.4.1",
     "@vercel/oidc": "^5.0.1",
     "firebase": "12.7.0",
     "firebase-admin": "^14.5.1",
