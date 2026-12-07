@@ -31,6 +31,35 @@ service cloud.firestore {
         && activeClinicMember(clinicId);
     }
 
+    // A user may read only their own basic account type and organization index.
+    // New self-registered accounts can create a client profile only; clinic and
+    // store memberships continue to be written by the authenticated server.
+    match /users/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['accountType', 'displayName', 'email', 'updatedAt'])
+        && request.resource.data.accountType == 'client'
+        && request.resource.data.displayName is string
+        && request.resource.data.email is string
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && resource.data.accountType == 'client'
+        && request.resource.data.accountType == 'client'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.email is string
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /clinics/{clinicId} {
+        allow get, list: if signedIn() && request.auth.uid == userId;
+        allow write: if false;
+      }
+    }
+
     // Store profile contains only public-facing information. Lists must query
     // active stores; an inactive store can still be opened by its members.
     match /storefronts/{storeId} {
