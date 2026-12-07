@@ -31,7 +31,10 @@ const hashJoinCode = (normalizedCode: string) => createHash('sha256').update(nor
 const newJoinCode = () => `OV-${randomBytes(16).toString('hex').toUpperCase()}`
 const codeIsValid = (code: string) => /^OV[0-9A-F]{32}$/.test(code)
 const safeErrorCode = (error: unknown) => {
-  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') return error.code.slice(0, 80)
+  if (error && typeof error === 'object' && 'code' in error) {
+    if (typeof error.code === 'string') return error.code.slice(0, 80).replace(/[^A-Za-z0-9_.:-]/g, '_')
+    if (typeof error.code === 'number' && Number.isInteger(error.code)) return String(error.code)
+  }
   return error instanceof Error ? error.name : 'UnknownError'
 }
 
@@ -225,6 +228,11 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     if (code === 'INVALID_TARGET') return responseJson(response, 400, { error: 'No se puede quitar a la persona propietaria.' })
     if (code === 'CLINIC_ALREADY_EXISTS') return responseJson(response, 409, { error: 'Esta cuenta ya tiene una clínica creada. Inicia sesión en ella o únete con un código de otra clínica.' })
     if (code === 'CLINIC_NOT_FOUND' || code === 'INVITE_REVOKED') return responseJson(response, 404, { error: 'El código de invitación no es válido o la invitación fue revocada.' })
-    return responseJson(response, 503, { error: 'No se pudo completar la operación de clínica. Revisa la conexión segura con Firebase y vuelve a intentarlo.' })
+    const diagnosticCode = safeErrorCode(error)
+    console.error('[api/clinics] Firebase operation failed', { name: error instanceof Error ? error.name : 'UnknownError', code: diagnosticCode })
+    return responseJson(response, 503, {
+      error: `No se pudo completar la operación de clínica. Código técnico: ${diagnosticCode}.`,
+      code: diagnosticCode,
+    })
   }
 }
